@@ -1,0 +1,5 @@
+# fnOS 应用包的脚本、清单与配置必须保持 LF，供 Linux 直接执行与解析
+fpk/zxstudy/cmd/* text eol=lf
+fpk/zxstudy/manifest text eol=lf
+fpk/zxstudy/config/* text eol=lf
+fpk/zxstudy/app/ui/config text eol=lf

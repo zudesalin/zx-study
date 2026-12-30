@@ -5,7 +5,7 @@
  * 用法：npm run fpk:build [-- --skip-build]
  */
 import { spawnSync } from 'node:child_process'
-import { cp, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -213,7 +213,29 @@ async function ensureFnpack() {
   )
 }
 
-async function pack(pkg) {
+// Windows 检出可能把模板文本转成 CRLF，打包前统一为 LF，避免 Linux 上执行脚本失败
+async function normalizeLf(...relatives) {
+  for (const relative of relatives) {
+    const file = join(stageDir, relative)
+    if (!existsSync(file)) continue
+    const text = await readFile(file, 'utf8')
+    const normalized = text.replace(/\r\n/g, '\n')
+    if (normalized !== text) await writeFile(file, normalized, 'utf8')
+  }
+}
+
+async function normalizeTemplateLineEndings() {
+  const cmdFiles = (await readdir(join(stageDir, 'cmd'))).map((name) => join('cmd', name))
+  await normalizeLf(
+    'manifest',
+    'config/privilege',
+    'config/resource',
+    'app/ui/config',
+    ...cmdFiles
+  )
+}
+
+async function pack() {
   await ensureFnpack()
   await mkdir(distDir, { recursive: true })
   await rm(outFile, { force: true })
@@ -258,12 +280,13 @@ async function main() {
     manifest = manifest.replace(/^version\s*=.*$/m, `version=${pkg.version}`)
   }
   await writeFile(manifestPath, manifest, 'utf8')
+  await normalizeTemplateLineEndings()
 
   const stageAppDir = join(stageDir, 'app')
   await stageApp(stageAppDir, pkg)
 
   console.log('[fpk] 调用 fnpack 打包...')
-  await pack(pkg)
+  await pack()
 
   const info = await stat(outFile)
   console.log(
