@@ -429,6 +429,38 @@ CREATE TABLE IF NOT EXISTS video_progress (
   PRIMARY KEY (user_id, video_id)
 );
 
+-- 家长题库：新增题目与内置题修改副本都存用户库，升级覆盖 bank.db 不丢失
+CREATE TABLE IF NOT EXISTS user_question (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_bank_id INTEGER UNIQUE,
+  subject_id     INTEGER NOT NULL,
+  stage          TEXT NOT NULL,
+  grade          INTEGER NOT NULL,
+  knowledge_id   INTEGER,
+  type           TEXT NOT NULL,
+  difficulty     INTEGER NOT NULL DEFAULT 2,
+  stem           TEXT NOT NULL,
+  options        TEXT,
+  answer         TEXT NOT NULL,
+  solution       TEXT,
+  score          REAL NOT NULL DEFAULT 2,
+  source         TEXT,
+  fingerprint    TEXT NOT NULL,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  deleted_at     TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_question_fingerprint
+  ON user_question(fingerprint) WHERE source_bank_id IS NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_user_question_lookup
+  ON user_question(subject_id, grade, type, difficulty);
+
+-- 被家长删除的内置题只记录隐藏，不改动 bank.db
+CREATE TABLE IF NOT EXISTS bank_question_hidden (
+  bank_id   INTEGER PRIMARY KEY,
+  hidden_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 CREATE TABLE IF NOT EXISTS app_setting (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

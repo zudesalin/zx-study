@@ -9,10 +9,16 @@
             <small>家长管理 · 视频管理</small>
           </div>
         </div>
-        <RouterLink to="/home" class="back-link">
-          <i class="pi pi-arrow-left" />
-          <span>返回学生端</span>
-        </RouterLink>
+        <div class="top-actions">
+          <RouterLink to="/admin/questions" class="back-link">
+            <i class="pi pi-database" />
+            <span>题库管理</span>
+          </RouterLink>
+          <RouterLink to="/home" class="back-link">
+            <i class="pi pi-arrow-left" />
+            <span>返回学生端</span>
+          </RouterLink>
+        </div>
       </header>
 
       <div v-if="notice" class="notice" :class="notice.type">
@@ -1096,6 +1102,13 @@ onBeforeUnmount(() => {
 .brand-text small {
   font-size: 11.5px;
   color: var(--ink-faint);
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .back-link {

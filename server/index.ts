@@ -362,7 +362,7 @@ async function main(): Promise<void> {
       const method = req.method ?? 'GET'
       let pathname: string
       let search: string
-      let searchParams = new URLSearchParams()
+      let searchParams: URLSearchParams
       try {
         const parsed = new URL(req.url ?? '/', 'http://localhost')
         pathname = parsed.pathname

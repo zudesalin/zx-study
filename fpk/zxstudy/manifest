@@ -1,5 +1,5 @@
 appname               = zxstudy
-version               = 0.1.4
+version               = 0.1.5
 display_name          = 正贤学习平台
 desc                  = 小学 1-6 年级语文、数学、英语练习、考试、错题本与线下打印，安装后在浏览器中打开使用
 platform              = x86

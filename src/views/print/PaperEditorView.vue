@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="editor-root">
     <header class="editor-bar">
       <Button icon="pi pi-arrow-left" text size="small" aria-label="返回" @click="goBack" />
@@ -631,7 +631,7 @@ async function searchBank(page = 1): Promise<void> {
   bankLoading.value = true
   isError.value = false
   try {
-    const result = await questionApi.page({
+    const result = await questionApi.browse({
       subjectId: bankSubjectId.value || undefined,
       grade: bankGrade.value || undefined,
       types: bankTypes.value.length > 0 ? [...bankTypes.value] : undefined,
@@ -737,7 +737,7 @@ async function swapQuestion(index: number): Promise<void> {
   swapping.value = true
   isError.value = false
   try {
-    const result = await questionApi.page({
+    const result = await questionApi.browse({
       subjectId: current.subjectId || subjectId.value,
       grade: current.grade || grade.value,
       types: [current.type as QuestionType],
@@ -767,7 +767,7 @@ async function parallelQuestions(base: PrintSourceQuestion[]): Promise<PrintSour
   const used = new Set(base.map((item) => item.stem))
   const next: PrintSourceQuestion[] = []
   for (const current of base) {
-    const result = await questionApi.page({
+    const result = await questionApi.browse({
       subjectId: current.subjectId || subjectId.value,
       grade: current.grade || grade.value,
       types: [current.type as QuestionType],

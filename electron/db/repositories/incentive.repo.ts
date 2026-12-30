@@ -1,4 +1,5 @@
 import { getDb } from '../connection'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { ACHIEVEMENTS, comboMultiplier, GROWTH_LEVELS } from '../../../shared/constants'
 import { scoreAnswer } from '../scoring'
 import { getQuestion } from './question.repo'
@@ -294,7 +295,7 @@ export function dailyChallenge(userId: number): DailyChallenge {
   if (!row) {
     const picked = db
       .prepare(
-        `SELECT id FROM bank.question
+        `SELECT id FROM (${EFFECTIVE_QUESTION_SQL}) q
          WHERE stage = ? AND grade = ? AND type IN ('single','judge','fill')
          ORDER BY RANDOM() LIMIT 1`
       )

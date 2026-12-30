@@ -151,18 +151,6 @@ const routes: RouteRecordRaw[] = [
         name: 'play-relay',
         component: () => import('@/views/play/RelayView.vue'),
         meta: { title: t.relay.title, subtitle: t.relay.desc }
-      },
-      {
-        path: 'admin/questions',
-        name: 'admin-questions',
-        component: () => import('@/views/admin/QuestionManageView.vue'),
-        meta: { title: t.admin.title, subtitle: t.nav.adminDesc }
-      },
-      {
-        path: 'admin/import',
-        name: 'admin-import',
-        component: () => import('@/views/admin/ImportView.vue'),
-        meta: { title: t.admin.importTitle, subtitle: t.nav.adminDesc }
       }
     ]
   },
@@ -170,7 +158,19 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/videos',
     name: 'admin-videos',
     component: () => import('@/views/admin/VideoAdminView.vue'),
-    meta: { public: true, title: '家长管理' }
+    meta: { public: true, title: '家长管理 · 视频管理' }
+  },
+  {
+    path: '/admin/questions',
+    name: 'admin-questions',
+    component: () => import('@/views/admin/QuestionBankAdminView.vue'),
+    meta: { public: true, title: '家长管理 · 题库管理' }
+  },
+  {
+    path: '/admin/import',
+    name: 'admin-import',
+    component: () => import('@/views/admin/ImportView.vue'),
+    meta: { public: true, title: '家长管理 · 批量导入' }
   },
   {
     path: '/paper-editor',

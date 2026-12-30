@@ -42,7 +42,7 @@ export interface VideoRecord extends VideoAdminItem {
   fileName: string | null
 }
 
-export interface CreateVideoInput extends VideoInput {}
+export type CreateVideoInput = VideoInput
 
 const VIDEO_SELECT = `
   SELECT v.*, s.name AS subject_name

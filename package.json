@@ -1,7 +1,7 @@
 {
   "name": "zx-study",
   "productName": "正贤学习平台",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "正贤学习平台 · 1-6 年级语文数学英语练习与考试",
   "main": "./out/main/index.js",
   "license": "MIT",
@@ -21,6 +21,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test": "node scripts/ensure-bank.cjs && node scripts/run-electron-node.cjs scripts/check-bank.cjs",
     "test:video": "node scripts/ensure-bank.cjs && npm run server:build && esbuild scripts/video-tests.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=.tmp/video-tests.cjs && node scripts/run-electron-node.cjs .tmp/video-tests.cjs && node scripts/run-electron-node.cjs scripts/video-http-tests.cjs",
+    "test:questions": "node scripts/ensure-bank.cjs && npm run server:build && esbuild scripts/question-tests.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=.tmp/question-tests.cjs && node scripts/run-electron-node.cjs .tmp/question-tests.cjs && node scripts/run-electron-node.cjs scripts/question-http-tests.cjs",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,vue}\" \"electron/**/*.ts\" \"shared/**/*.ts\"",
     "dist": "node scripts/ensure-bank.cjs && node scripts/ensure-asr.cjs --required && npm run audio:build && electron-vite build && electron-builder --win --publish never"

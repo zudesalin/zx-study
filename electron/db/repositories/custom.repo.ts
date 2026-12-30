@@ -1,5 +1,5 @@
 import { getDb } from '../connection'
-import { CUSTOM_QUESTION_ID_BASE } from '../../../shared/constants'
+import { CUSTOM_QUESTION_ID_BASE, isCustomQuestionId } from '../../../shared/constants'
 import { mapQuestion, type QuestionRow } from './question.repo'
 import type { GeneratedQuestion } from '../generators/types'
 import type { Paper, PaperQuestion } from '../../../shared/types'
@@ -71,7 +71,7 @@ export function linkCustomQuestions(recordId: number, questionIds: number[], sor
   )
   const transaction = db.transaction(() => {
     questionIds.forEach((id, index) => {
-      if (id < CUSTOM_QUESTION_ID_BASE) return
+      if (!isCustomQuestionId(id)) return
       insert.run(recordId, id - CUSTOM_QUESTION_ID_BASE, sorts[index] ?? index)
     })
   })
@@ -122,7 +122,7 @@ export function getCustomPaper(recordId: number): Paper | null {
 }
 
 export function getCustomScore(_recordId: number, questionId: number): number | null {
-  if (questionId < CUSTOM_QUESTION_ID_BASE) return null
+  if (!isCustomQuestionId(questionId)) return null
   const row = getDb()
     .prepare('SELECT score FROM custom_question WHERE id = ?')
     .get(questionId - CUSTOM_QUESTION_ID_BASE) as { score: number } | undefined

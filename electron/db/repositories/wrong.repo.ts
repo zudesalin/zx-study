@@ -1,5 +1,6 @@
 import { getDb } from '../connection'
 import { CUSTOM_QUESTION_ID_BASE } from '../../../shared/constants'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { mapQuestion, type QuestionRow } from './question.repo'
 import type { WrongBookFilter, WrongBookItem, WrongBookPage } from '../../../shared/types'
 
@@ -31,7 +32,7 @@ export function pageWrongBook(filter: WrongBookFilter): WrongBookPage {
       .prepare(
         `SELECT COUNT(*) AS count
          FROM wrong_book wb
-         LEFT JOIN bank.question q ON q.id = wb.question_id
+         LEFT JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = wb.question_id
          ${customJoin}
          ${where}`
       )
@@ -56,7 +57,7 @@ export function pageWrongBook(filter: WrongBookFilter): WrongBookPage {
               COALESCE(q.score, cq.score) AS score,
               COALESCE(q.source, cq.source) AS source
        FROM wrong_book wb
-       LEFT JOIN bank.question q ON q.id = wb.question_id
+       LEFT JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = wb.question_id
        ${customJoin}
        LEFT JOIN bank.knowledge_point k ON k.id = COALESCE(q.knowledge_id, cq.knowledge_id)
        ${where}
@@ -111,7 +112,7 @@ export function wrongSummary(userId: number): {
     .prepare(
       `SELECT s.id AS subjectId, s.name AS name, COUNT(*) AS count
        FROM wrong_book wb
-       LEFT JOIN bank.question q ON q.id = wb.question_id
+       LEFT JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = wb.question_id
        LEFT JOIN custom_question cq ON cq.id = wb.question_id - ${CUSTOM_QUESTION_ID_BASE}
        JOIN bank.subject s ON s.id = COALESCE(q.subject_id, cq.subject_id)
        WHERE wb.user_id = ? AND wb.mastered = 0 AND (q.id IS NOT NULL OR cq.id IS NOT NULL)

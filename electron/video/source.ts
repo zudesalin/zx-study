@@ -95,13 +95,14 @@ export function resolveVideoSource(video: VideoSourceRecord): {
       const code = (error as NodeJS.ErrnoException)?.code
       if (code === 'EACCES' || code === 'EPERM') {
         throw new Error(
-          '无权读取引用的视频文件，请在 fnOS 应用设置中为本应用开启“可访问文件”授权后重试'
+          '无权读取引用的视频文件，请在 fnOS 应用设置中为本应用开启“可访问文件”授权后重试',
+          { cause: error }
         )
       }
       if (code === 'ENOENT') {
-        throw new Error('引用的视频文件不存在，请检查 NAS 上的文件是否被移动或删除')
+        throw new Error('引用的视频文件不存在，请检查 NAS 上的文件是否被移动或删除', { cause: error })
       }
-      throw new Error('无法读取引用的视频文件，请检查路径与读取权限')
+      throw new Error('无法读取引用的视频文件，请检查路径与读取权限', { cause: error })
     }
     if (!stat.isFile()) throw new Error('引用的路径不是视频文件')
     return {
@@ -120,9 +121,9 @@ export function resolveVideoSource(video: VideoSourceRecord): {
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code
     if (code === 'EACCES' || code === 'EPERM') {
-      throw new Error('无权读取视频文件，请检查数据目录 videos/ 的文件权限')
+      throw new Error('无权读取视频文件，请检查数据目录 videos/ 的文件权限', { cause: error })
     }
-    throw new Error('视频文件缺失，请联系家长重新上传')
+    throw new Error('视频文件缺失，请联系家长重新上传', { cause: error })
   }
   return {
     filePath,

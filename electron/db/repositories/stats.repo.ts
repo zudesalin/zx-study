@@ -1,4 +1,5 @@
 import { getDb } from '../connection'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import type { StatsOverview, SubjectStat, TrendPoint } from '../../../shared/types'
 
 export function overview(userId: number): StatsOverview {
@@ -52,7 +53,7 @@ export function subjectStats(userId: number): SubjectStat[] {
               COALESCE(SUM(CASE WHEN ar.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct,
               COALESCE(SUM(CASE WHEN ar.is_correct IS NOT NULL THEN 1 ELSE 0 END), 0) AS graded
        FROM answer_record ar
-       JOIN bank.question q ON q.id = ar.question_id
+       JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = ar.question_id
        JOIN bank.subject s ON s.id = q.subject_id
        WHERE ar.user_id = ?
        GROUP BY s.id ORDER BY s.sort`

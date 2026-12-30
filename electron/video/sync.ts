@@ -129,14 +129,17 @@ export function validateVideoRootDir(input: string): string {
     stat = statSync(normalized)
   } catch (error) {
     throw new Error(
-      `无法访问视频根目录 ${raw}：${describeExternalPathError(error).message}`
+      `无法访问视频根目录 ${raw}：${describeExternalPathError(error).message}`,
+      { cause: error }
     )
   }
   if (!stat.isDirectory()) throw new Error(`视频根目录不是文件夹：${raw}`)
   try {
     accessSync(normalized, constants.R_OK)
   } catch (error) {
-    throw new Error(`无法读取视频根目录 ${raw}：${describeExternalPathError(error).message}`)
+    throw new Error(`无法读取视频根目录 ${raw}：${describeExternalPathError(error).message}`, {
+      cause: error
+    })
   }
   return normalized
 }

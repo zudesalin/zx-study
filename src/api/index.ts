@@ -175,14 +175,29 @@ export const printTemplateApi = {
     invoke<{ deleted: boolean }>(IPC.printTemplateDelete, { userId, id })
 }
 
+/** 家长管理端公共鉴权：视频管理 / 题库管理 / 批量导入共用同一令牌 */
+export const parentAdminApi = {
+  auth: (password: string) =>
+    invoke<VideoAdminAuthResult>(IPC.videoAdminAuth, { password }),
+  logout: (token: string) => invoke<{ ok: boolean }>(IPC.videoAdminLogout, { token }),
+  changePassword: (token: string, oldPassword: string, newPassword: string) =>
+    invoke<VideoAdminAuthResult>(IPC.videoAdminChangePassword, { token, oldPassword, newPassword })
+}
+
 export const questionApi = {
-  page: (filter: QuestionFilter) => invoke<QuestionPage>(IPC.questionPage, filter),
-  create: (input: NewQuestion) => invoke<Question>(IPC.questionCreate, input),
-  update: (id: number, input: NewQuestion) =>
-    invoke<Question>(IPC.questionUpdate, { id, input }),
-  remove: (id: number) => invoke<{ deleted: boolean }>(IPC.questionDelete, { id }),
+  /** 学生端/组卷只读浏览（无需管理令牌，读取合并后的有效题库） */
+  browse: (filter: QuestionFilter) => invoke<QuestionPage>(IPC.questionPage, filter),
   typeStats: (filter: QuestionFilter) =>
-    invoke<{ type: QuestionType; count: number }[]>(IPC.questionTypeStats, filter)
+    invoke<{ type: QuestionType; count: number }[]>(IPC.questionTypeStats, filter),
+  /** 家长端管理接口（需要管理令牌） */
+  page: (token: string, filter: QuestionFilter) =>
+    invoke<QuestionPage>(IPC.questionAdminPage, { token, filter }),
+  create: (token: string, input: NewQuestion) =>
+    invoke<Question>(IPC.questionCreate, { token, input }),
+  update: (token: string, id: number, input: NewQuestion) =>
+    invoke<Question>(IPC.questionUpdate, { token, id, input }),
+  remove: (token: string, id: number) =>
+    invoke<{ deleted: boolean }>(IPC.questionDelete, { token, id })
 }
 
 export const practiceApi = {
@@ -243,10 +258,10 @@ export const statsApi = {
 }
 
 export const importApi = {
-  preview: (raw: string, fileName: string) =>
-    invoke<ImportPreview>(IPC.importPreview, { raw, fileName }),
-  commit: (raw: string, fileName: string) =>
-    invoke<ImportResult>(IPC.importCommit, { raw, fileName })
+  preview: (token: string, raw: string, fileName: string) =>
+    invoke<ImportPreview>(IPC.importPreview, { token, raw, fileName }),
+  commit: (token: string, raw: string, fileName: string) =>
+    invoke<ImportResult>(IPC.importCommit, { token, raw, fileName })
 }
 
 export const incentiveApi = {
@@ -375,7 +390,7 @@ export function uploadVideoFile(input: {
     xhr.onabort = () => reject(new Error('上传已取消'))
     xhr.onload = () => {
       type UploadResponse = { code?: number; message?: string; data?: VideoAdminItem }
-      let body: UploadResponse | null = null
+      let body: UploadResponse | null
       try {
         body = JSON.parse(xhr.responseText) as UploadResponse
       } catch {

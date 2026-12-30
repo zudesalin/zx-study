@@ -77,11 +77,6 @@ const groups = computed(() => [
       { key: 'videos', label: t.nav.videos, icon: 'pi pi-play', to: '/videos' },
       { key: 'play', label: t.nav.play, icon: 'pi pi-play-circle', to: '/play' }
     ]
-  },
-  {
-    key: 'manage',
-    label: t.nav.groupManage,
-    items: [{ key: 'admin', label: t.nav.admin, icon: 'pi pi-database', to: '/admin/questions' }]
   }
 ])
 
@@ -92,10 +87,6 @@ const gradeLabel = computed(() =>
 
 function isActive(to: string): boolean {
   if (to === '/home') return route.path === '/home'
-  if (to === '/admin/videos') return route.path === '/admin/videos'
-  if (to === '/admin/questions') {
-    return route.path.startsWith('/admin') && !route.path.startsWith('/admin/videos')
-  }
   return route.path.startsWith(to.split('/').slice(0, 2).join('/'))
 }
 

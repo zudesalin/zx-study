@@ -1,5 +1,10 @@
 import { getDb } from '../connection'
-import { CUSTOM_QUESTION_ID_BASE, QUESTION_TYPE_LABELS } from '../../../shared/constants'
+import {
+  CUSTOM_QUESTION_ID_BASE,
+  QUESTION_TYPE_LABELS,
+  isCustomQuestionId
+} from '../../../shared/constants'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { scoreAnswer } from '../scoring'
 import { generateCustomQuestions } from '../generators/custom'
 import { topUp } from '../generators/runtime'
@@ -66,7 +71,7 @@ function pickWrongQuestions(userId: number, config: PracticeConfig): Question[] 
   let sql = `
     SELECT wb.question_id AS id
     FROM wrong_book wb
-    LEFT JOIN bank.question q ON q.id = wb.question_id
+    LEFT JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = wb.question_id
     LEFT JOIN custom_question cq ON cq.id = wb.question_id - ?
     WHERE wb.user_id = ? AND wb.mastered = 0
       AND COALESCE(q.subject_id, cq.subject_id) = ?
@@ -270,7 +275,7 @@ export function createPracticeSession(config: PracticeConfig): PracticeSession {
     const customIds: number[] = []
     const customSorts: number[] = []
     questions.forEach((question, index) => {
-      if (question.id >= CUSTOM_QUESTION_ID_BASE) {
+      if (isCustomQuestionId(question.id)) {
         customIds.push(question.id)
         customSorts.push(index + 1)
         return

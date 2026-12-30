@@ -9,6 +9,7 @@ export const IPC = {
   knowledgeTree: 'knowledge:tree',
 
   questionPage: 'question:page',
+  questionAdminPage: 'question:admin-page',
   questionCreate: 'question:create',
   questionUpdate: 'question:update',
   questionDelete: 'question:delete',

@@ -34,6 +34,8 @@ const TYPE_ALIASES: Record<string, QuestionType> = {
   matching: 'matching',
   sorting: 'sorting',
   calculation: 'calculation',
+  pinyin_word: 'pinyin_word',
+  看拼音写词语: 'pinyin_word',
   单选: 'single',
   多选: 'multiple',
   判断: 'judge',
@@ -101,6 +103,10 @@ function parseAnswer(type: QuestionType, value: unknown, options: unknown): Ques
   }
 
   if (type === 'sorting') {
+    return splitList(raw)
+  }
+
+  if (type === 'pinyin_word') {
     return splitList(raw)
   }
 
@@ -218,7 +224,7 @@ export function commitImport(rows: Record<string, unknown>[]): ImportResult {
       inserted += 1
     } catch (error) {
       const message = error instanceof Error ? error.message : '未知错误'
-      if (message.includes('UNIQUE')) skipped += 1
+      if (message.includes('UNIQUE') || message.includes('已存在')) skipped += 1
       else errors.push(`第 ${index + 1} 行：${message}`)
     }
   })

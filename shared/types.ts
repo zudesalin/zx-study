@@ -49,8 +49,12 @@ export type QuestionAnswer =
   | string[]
   | Record<string, unknown>
 
+/** 题目来源归属：内置题库 / 家长新增 / 家长修改内置题 */
+export type QuestionOrigin = 'bank' | 'user' | 'override'
+
 export interface Question {
   id: number
+  origin?: QuestionOrigin
   subjectId: number
   stage: Stage
   grade: number
@@ -127,6 +131,8 @@ export interface QuestionFilter {
   types?: QuestionType[]
   difficulties?: number[]
   knowledgeIds?: number[]
+  /** 来源归属：bank 内置题库 / user 家长新增 / override 家长修改 */
+  origin?: QuestionOrigin
   keyword?: string
   page?: number
   pageSize?: number

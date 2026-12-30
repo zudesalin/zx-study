@@ -1,4 +1,5 @@
 import { getDb } from '../connection'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { ValidationError } from '../../errors'
 import { pickQuestions, scoreAnswers } from './quiz.repo'
 import { getQuestion } from './question.repo'
@@ -36,7 +37,7 @@ export function listLevels(userId: number, subjectId: number, grade: number): Le
     .prepare(
       `SELECT k.id, k.name, COUNT(q.id) AS n
        FROM bank.knowledge_point k
-       JOIN bank.question q ON q.knowledge_id = k.id
+       JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.knowledge_id = k.id
        WHERE k.subject_id = ? AND k.grade = ?
        GROUP BY k.id
        ORDER BY k.sort ASC, k.id ASC`

@@ -1,4 +1,5 @@
 import { getDb } from '../connection'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { scoreAnswer } from '../scoring'
 import { topUp } from '../generators/runtime'
 import { getExamPaper, getPaper, buildResult, getAnswers, markWrong, upsertAnswer, safeParse } from './session.shared'
@@ -119,7 +120,7 @@ function pickSnapshotRows(paperId: number): SnapshotRow[] {
     const count = typeof rule.count === 'number' ? Math.floor(rule.count) : 10
     const picked = db
       .prepare(
-        'SELECT id, score FROM bank.question WHERE subject_id = ? AND grade = ? ORDER BY RANDOM() LIMIT ?'
+        `SELECT id, score FROM (${EFFECTIVE_QUESTION_SQL}) q WHERE subject_id = ? AND grade = ? ORDER BY RANDOM() LIMIT ?`
       )
       .all(subjectId, grade, count) as SnapshotRow[]
     if (picked.length > 0) return picked
@@ -133,7 +134,7 @@ function pickSnapshotRows(paperId: number): SnapshotRow[] {
     })
     const repicked = db
       .prepare(
-        'SELECT id, score FROM bank.question WHERE subject_id = ? AND grade = ? ORDER BY RANDOM() LIMIT ?'
+        `SELECT id, score FROM (${EFFECTIVE_QUESTION_SQL}) q WHERE subject_id = ? AND grade = ? ORDER BY RANDOM() LIMIT ?`
       )
       .all(subjectId, grade, count) as SnapshotRow[]
     if (repicked.length > 0) return repicked

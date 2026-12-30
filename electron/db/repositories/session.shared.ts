@@ -1,5 +1,6 @@
 import { getDb } from '../connection'
 import { CUSTOM_QUESTION_ID_BASE } from '../../../shared/constants'
+import { EFFECTIVE_QUESTION_SQL } from '../question-merge'
 import { getCustomScore } from './custom.repo'
 import { mapQuestion, type QuestionRow } from './question.repo'
 import type {
@@ -82,7 +83,7 @@ export function getPaper(paperId: number): Paper | null {
               q.id, q.subject_id, q.stage, q.grade, q.knowledge_id, k.name AS knowledge_name,
               q.type, q.difficulty, q.stem, q.options, q.answer, q.solution, q.score AS base_score, q.source
        FROM bank.paper_question pq
-       JOIN bank.question q ON q.id = pq.question_id
+       JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = pq.question_id
        LEFT JOIN bank.knowledge_point k ON k.id = q.knowledge_id
        WHERE pq.paper_id = ?
        ORDER BY pq.sort ASC`
@@ -129,7 +130,7 @@ export function getPracticePaper(recordId: number): Paper | null {
               q.id, q.subject_id, q.stage, q.grade, q.knowledge_id, k.name AS knowledge_name,
               q.type, q.difficulty, q.stem, q.options, q.answer, q.solution, q.score AS base_score, q.source
        FROM practice_paper_question pq
-       JOIN bank.question q ON q.id = pq.question_id
+       JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = pq.question_id
        LEFT JOIN bank.knowledge_point k ON k.id = q.knowledge_id
        WHERE pq.paper_id = ?
        ORDER BY pq.sort ASC`
@@ -179,7 +180,7 @@ export function getExamPaper(recordId: number): Paper | null {
               q.id, q.subject_id, q.stage, q.grade, q.knowledge_id, k.name AS knowledge_name,
               q.type, q.difficulty, q.stem, q.options, q.answer, q.solution, q.score AS base_score, q.source
        FROM exam_question eq
-       JOIN bank.question q ON q.id = eq.question_id
+       JOIN (${EFFECTIVE_QUESTION_SQL}) q ON q.id = eq.question_id
        LEFT JOIN bank.knowledge_point k ON k.id = q.knowledge_id
        WHERE eq.record_id = ?
        ORDER BY eq.sort ASC`

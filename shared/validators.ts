@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validateQuestionContent } from './question-validate'
 
 // 统一中文错误提示，避免 zod 默认英文直接透传到界面
 z.config(z.locales.zhCN())
@@ -103,6 +104,8 @@ export const examStartSchema = z.object({
   paperId: z.number().int().positive()
 })
 
+export const questionOriginSchema = z.enum(['bank', 'user', 'override'])
+
 export const questionFilterSchema = z.object({
   subjectId: z.number().int().positive().optional(),
   grade: z.number().int().min(1).max(12).optional(),
@@ -110,24 +113,37 @@ export const questionFilterSchema = z.object({
   types: z.array(questionTypeSchema).optional(),
   difficulties: z.array(z.number().int().min(1).max(3)).optional(),
   knowledgeIds: z.array(z.number().int().positive()).optional(),
+  origin: questionOriginSchema.optional(),
   keyword: z.string().max(100).optional(),
   page: z.number().int().min(1).optional(),
   pageSize: z.number().int().min(1).max(100).optional()
 })
 
-export const questionInputSchema = z.object({
-  subjectId: z.number().int().positive(),
-  grade: z.number().int().min(1).max(12),
-  knowledgeId: z.number().int().positive().nullable().optional(),
-  type: questionTypeSchema,
-  difficulty: z.number().int().min(1).max(3),
-  stem: z.string().trim().min(1, '题干不能为空'),
-  options: z.unknown().optional(),
-  answer: z.unknown(),
-  solution: z.string().nullable().optional(),
-  score: z.number().min(0).max(100).optional(),
-  source: z.string().nullable().optional()
-})
+export const questionInputSchema = z
+  .object({
+    subjectId: z.number().int().positive('请选择学科'),
+    grade: z.number().int().min(1, '年级不合法').max(12, '年级不合法'),
+    knowledgeId: z.number().int().positive().nullable().optional(),
+    type: questionTypeSchema,
+    difficulty: z.number().int().min(1, '难度不合法').max(3, '难度不合法'),
+    stem: z.string().trim().min(1, '题干不能为空').max(5000, '题干不能超过 5000 字'),
+    options: z.unknown().optional(),
+    answer: z.unknown().optional(),
+    solution: z.string().max(5000, '解析不能超过 5000 字').nullable().optional(),
+    score: z.number().min(0).max(100).optional(),
+    source: z.string().trim().max(60, '来源不能超过 60 字').nullable().optional()
+  })
+  .superRefine((input, ctx) => {
+    const message = validateQuestionContent({
+      type: input.type,
+      stem: input.stem,
+      options: input.options,
+      answer: input.answer
+    })
+    if (message) {
+      ctx.addIssue({ code: 'custom', message, path: ['answer'] })
+    }
+  })
 
 export const wrongFilterSchema = z.object({
   userId: z.number().int().positive(),
@@ -138,12 +154,37 @@ export const wrongFilterSchema = z.object({
   pageSize: z.number().int().min(1).max(100).optional()
 })
 
+const adminTokenField = z.string().min(1, '管理登录已失效，请重新输入管理密码')
+
+export const questionAdminListSchema = z.object({
+  token: adminTokenField,
+  filter: questionFilterSchema.optional()
+})
+
+export const questionAdminIdSchema = z.object({
+  token: adminTokenField,
+  id: z.number().int().positive('题目编号不合法')
+})
+
+export const questionAdminCreateSchema = z.object({
+  token: adminTokenField,
+  input: questionInputSchema
+})
+
+export const questionAdminUpdateSchema = z.object({
+  token: adminTokenField,
+  id: z.number().int().positive('题目编号不合法'),
+  input: questionInputSchema
+})
+
 export const importPreviewSchema = z.object({
+  token: adminTokenField,
   raw: z.string().min(1, '文件内容为空'),
   fileName: z.string().min(1)
 })
 
 export const importCommitSchema = z.object({
+  token: adminTokenField,
   raw: z.string().min(1, '文件内容为空'),
   fileName: z.string().min(1)
 })

@@ -121,6 +121,10 @@ import {
   gradeSchema,
   importCommitSchema,
   importPreviewSchema,
+  questionAdminCreateSchema,
+  questionAdminIdSchema,
+  questionAdminListSchema,
+  questionAdminUpdateSchema,
   practiceConfigSchema,
   practiceDiscardDoingSchema,
   practiceDoingSchema,
@@ -132,7 +136,6 @@ import {
   printTemplateSaveSchema,
   printTokenSchema,
   questionFilterSchema,
-  questionInputSchema,
   userCreateSchema,
   userUpdateSchema,
   verifyPinSchema,
@@ -290,22 +293,32 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
     return transcribePcm(audio, payload.sampleRate)
   })
 
-  handle(IPC.questionPage, (payload) => pageQuestions(validate(questionFilterSchema, payload)))
-
-  handle(IPC.questionCreate, (payload) =>
-    createQuestion(validate(questionInputSchema, payload) as NewQuestion)
+  handle(IPC.questionPage, (payload) =>
+    pageQuestions(validate(questionFilterSchema, payload))
   )
 
+  handle(IPC.questionAdminPage, (payload) => {
+    const input = validate(questionAdminListSchema, payload)
+    requireAdminToken(input.token)
+    return pageQuestions(input.filter ?? {})
+  })
+
+  handle(IPC.questionCreate, (payload) => {
+    const input = validate(questionAdminCreateSchema, payload)
+    requireAdminToken(input.token)
+    return createQuestion(input.input as NewQuestion)
+  })
+
   handle(IPC.questionUpdate, (payload) => {
-    const id = Number(payload.id)
-    if (!Number.isInteger(id) || id <= 0) throw new ValidationError('题目编号不合法')
-    return updateQuestion(id, validate(questionInputSchema, payload.input) as NewQuestion)
+    const input = validate(questionAdminUpdateSchema, payload)
+    requireAdminToken(input.token)
+    return updateQuestion(input.id, input.input as NewQuestion)
   })
 
   handle(IPC.questionDelete, (payload) => {
-    const id = Number(payload.id)
-    if (!Number.isInteger(id) || id <= 0) throw new ValidationError('题目编号不合法')
-    deleteQuestion(id)
+    const input = validate(questionAdminIdSchema, payload)
+    requireAdminToken(input.token)
+    deleteQuestion(input.id)
     return { deleted: true }
   })
 
@@ -550,11 +563,13 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
 
   handle(IPC.importPreview, (payload) => {
     const input = validate(importPreviewSchema, payload)
+    requireAdminToken(input.token)
     return parseImportSource(input.raw, input.fileName)
   })
 
   handle(IPC.importCommit, (payload) => {
     const input = validate(importCommitSchema, payload)
+    requireAdminToken(input.token)
     return commitImportSource(input.raw, input.fileName)
   })
 

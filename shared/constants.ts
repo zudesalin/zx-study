@@ -12,8 +12,18 @@ export const STAGE_LABELS: Record<Stage, string> = {
  */
 export const CUSTOM_QUESTION_ID_BASE = 1_000_000_000
 
+/**
+ * 家长用户题库（user_question）使用更高 ID 段，避免与内置题库、自定义生成题冲突。
+ * 修改内置题时沿用原题 id，新增题对外 id = USER_QUESTION_ID_BASE + user_question.id。
+ */
+export const USER_QUESTION_ID_BASE = 2_000_000_000
+
+export function isUserQuestionId(id: number): boolean {
+  return id >= USER_QUESTION_ID_BASE
+}
+
 export function isCustomQuestionId(id: number): boolean {
-  return id >= CUSTOM_QUESTION_ID_BASE
+  return id >= CUSTOM_QUESTION_ID_BASE && id < USER_QUESTION_ID_BASE
 }
 
 /**
