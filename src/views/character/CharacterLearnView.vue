@@ -869,4 +869,17 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
 }
+
+@media (max-width: 640px) {
+  .char-grid {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .detail-head {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .learn-grid {
+    gap: 12px;
+  }
+}
 </style>

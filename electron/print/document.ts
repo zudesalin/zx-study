@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { getHanziDataDir } from '../platform'
 import cnchar from 'cnchar'
 import words from 'cnchar-words'
 import { getDb } from '../db/connection'
@@ -348,7 +348,7 @@ function pinyinOf(char: string): string {
 
 /** 读取 hanzi-writer-data 的笔画路径，打包后从 asar 内读取同样有效 */
 function hanziGlyphs(chars: string[]): Record<string, string[]> {
-  const root = join(app.getAppPath(), 'node_modules', 'hanzi-writer-data')
+  const root = getHanziDataDir()
   const result: Record<string, string[]> = {}
   for (const char of chars) {
     try {

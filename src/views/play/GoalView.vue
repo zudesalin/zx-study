@@ -364,4 +364,20 @@ onMounted(load)
   justify-content: flex-start;
   margin-top: 16px;
 }
+
+@media (max-width: 640px) {
+  .goal-card {
+    padding: 16px 14px;
+  }
+  .goal-hero {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .goal-value {
+    font-size: 28px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+}
 </style>

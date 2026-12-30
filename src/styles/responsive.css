@@ -1,0 +1,160 @@
+/* 网页版 / 触屏与窄屏适配：≥1024px 保持桌面布局，<1024px 侧边栏收进抽屉，<640px 单列移动布局 */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .app-shell .app-sidebar.rail {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    height: 100vh;
+    height: 100dvh;
+    width: min(280px, 84vw);
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.18);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-y: auto;
+  }
+
+  .app-shell.is-drawer-open .app-sidebar.rail {
+    transform: translateX(0);
+  }
+
+  .app-shell.is-drawer-open .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(9, 9, 11, 0.42);
+  }
+
+  .app-shell .app-sidebar .nav-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+
+  .app-shell .app-sidebar .nav-item i {
+    font-size: 16px;
+    width: 18px;
+  }
+
+  .app-shell .app-sidebar .switch {
+    width: 40px;
+    height: 40px;
+  }
+
+  .p-dialog {
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+  }
+}
+
+/* 触屏设备：保证可点区域和手感 */
+@media (pointer: coarse) {
+  button,
+  [role='button'],
+  a {
+    touch-action: manipulation;
+  }
+
+  .p-button {
+    min-height: 36px;
+  }
+
+  .p-button-sm {
+    min-height: 34px;
+  }
+
+  .p-inputtext,
+  .p-textarea,
+  .p-select,
+  .p-inputnumber-input {
+    min-height: 38px;
+  }
+}
+
+/* iOS Safari 在输入框字号小于 16px 时聚焦会自动放大整页 */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea,
+  .p-inputtext,
+  .p-select-label,
+  .p-inputnumber-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 14px 12px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .page-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .head-actions {
+    flex-wrap: wrap;
+  }
+
+  .page-title {
+    font-size: 20px;
+  }
+
+  .paper-card {
+    padding: 14px;
+  }
+
+  .stat-grid {
+    gap: 8px;
+  }
+
+  .stat-tile {
+    padding: 12px;
+  }
+
+  .stat-tile .value {
+    font-size: 24px;
+  }
+
+  .p-dialog {
+    max-width: calc(100vw - 16px) !important;
+  }
+
+  body .p-dialog .p-dialog-header {
+    padding: 14px 16px 10px;
+  }
+
+  body .p-dialog .p-dialog-content {
+    padding: 0 16px 12px;
+  }
+
+  body .p-dialog .p-dialog-footer {
+    padding: 10px 16px 14px;
+  }
+
+  body .p-toast {
+    max-width: calc(100vw - 24px);
+  }
+
+  body .p-toast .p-toast-message {
+    word-break: break-word;
+  }
+}

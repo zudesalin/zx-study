@@ -1,0 +1,111 @@
+#!/bin/bash
+# 正贤学习平台 Web 服务生命周期脚本：main start | stop | status
+# 运行文件位于 ${TRIM_APPDEST}（应用包 app 目录），用户数据写入 ${TRIM_PKGVAR}。
+export PATH="/var/apps/nodejs_v22/target/bin:$PATH"
+
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+APP_DIR="${TRIM_APPDEST}"
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+check_process() {
+  local pid="$1"
+  kill -0 "$pid" 2>/dev/null
+}
+
+status_app() {
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+    if [ -n "$pid" ] && check_process "$pid"; then
+      return 0
+    fi
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+start_app() {
+  if status_app; then
+    return 0
+  fi
+
+  if ! command -v node >/dev/null 2>&1; then
+    log_msg "node not found; please install nodejs_v22 first"
+    echo "未找到 Node.js 运行时，请先安装 nodejs_v22 依赖应用" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    return 1
+  fi
+
+  log_msg "Starting zx-study..."
+  cd "$APP_DIR" || return 1
+  STUDY_DATA_DIR="$TRIM_PKGVAR" \
+  STUDY_RESOURCES_DIR="$APP_DIR" \
+  STUDY_APP_ROOT="$APP_DIR" \
+  STUDY_RENDERER_DIR="$APP_DIR/renderer" \
+  STUDY_HOST="0.0.0.0" \
+  STUDY_PORT="${TRIM_SERVICE_PORT:-3867}" \
+    node "$APP_DIR/server.cjs" >> "$LOG_FILE" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$PID_FILE"
+
+  sleep 1
+  if ! check_process "$pid"; then
+    log_msg "zx-study failed to start; see ${LOG_FILE}"
+    rm -f "$PID_FILE"
+    echo "正贤学习平台启动失败，请查看日志 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    return 1
+  fi
+  return 0
+}
+
+stop_app() {
+  log_msg "Stopping zx-study..."
+
+  if [ ! -f "$PID_FILE" ]; then
+    return 0
+  fi
+
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+
+  if [ -z "$pid" ] || ! check_process "$pid"; then
+    rm -f "$PID_FILE"
+    return 0
+  fi
+
+  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+
+  local count=0
+  while check_process "$pid" && [ "$count" -lt 10 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+
+  if check_process "$pid"; then
+    kill -KILL "$pid" 2>> "$LOG_FILE" || true
+  fi
+
+  rm -f "$PID_FILE"
+}
+
+case "$1" in
+  start)
+    start_app || exit 1
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    exit 1
+    ;;
+esac

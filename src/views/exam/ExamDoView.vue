@@ -521,4 +521,33 @@ onBeforeRouteLeave(() => {
     position: static;
   }
 }
+
+@media (max-width: 640px) {
+  .exam-bar {
+    padding: 10px 12px;
+    gap: 8px 12px;
+  }
+  .bar-progress {
+    width: 90px;
+  }
+  .bar-center {
+    min-width: 0;
+    align-items: flex-start;
+  }
+  .clock {
+    font-size: 20px;
+  }
+  .bar-right {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .question-panel {
+    padding: 16px 14px 12px;
+    min-height: 0;
+  }
+  .answer-panel {
+    padding: 14px;
+  }
+}
 </style>

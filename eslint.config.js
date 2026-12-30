@@ -8,7 +8,9 @@ export default [
     ignores: [
       'node_modules/**',
       'out/**',
+      'out-server/**',
       'dist/**',
+      'dist-fpk/**',
       'ref-projects/**',
       'resources/**',
       'build/**',

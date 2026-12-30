@@ -503,4 +503,20 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .subject-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .subject-card {
+    padding: 12px 14px;
+  }
+  .panel {
+    padding: 14px;
+  }
+  .head-actions {
+    width: 100%;
+  }
+}
 </style>

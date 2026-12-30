@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { getBundledAudioDir } from './platform'
 
 /** 词表发音库目录：开发时在 build/audio，打包后在 resources/audio */
 function libraryDir(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'audio', 'en')
-    : join(app.getAppPath(), 'build', 'audio', 'en')
+  return join(getBundledAudioDir(), 'en')
 }
 
 export interface BundledAudio {

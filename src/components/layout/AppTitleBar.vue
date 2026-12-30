@@ -1,5 +1,14 @@
 <template>
-  <header class="titlebar drag-region">
+  <header class="titlebar app-titlebar drag-region">
+    <button
+      class="icon menu-button no-drag"
+      title="导航"
+      aria-label="打开导航"
+      @click="emit('toggle-menu')"
+    >
+      <i class="pi pi-bars" />
+    </button>
+    <span class="mobile-title">{{ pageTitle }}</span>
     <div class="drag-area" />
 
     <div class="controls no-drag">
@@ -15,10 +24,10 @@
           @click="theme.setAccent(option.color)"
         />
       </div>
-      <button class="icon" :title="theme.isDark ? '切换浅色' : '切换深色'" @click="theme.toggleMode">
+      <button class="icon" :title="theme.isDark ? '切换浅色' : '切换深色'" aria-label="切换主题" @click="theme.toggleMode">
         <i :class="theme.isDark ? 'pi pi-sun' : 'pi pi-moon'" />
       </button>
-      <div class="window-controls">
+      <div v-if="isDesktop" class="window-controls">
         <button class="icon" title="最小化" @click="onMinimize">
           <i class="pi pi-window-minimize" />
         </button>
@@ -34,11 +43,17 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { isDesktop } from '@/api'
 import { useThemeStore, ACCENT_OPTIONS } from '@/stores/theme.store'
 
+const emit = defineEmits<{ (event: 'toggle-menu'): void }>()
+
+const route = useRoute()
 const theme = useThemeStore()
 const isMaximized = ref(false)
+const pageTitle = computed<string>(() => (typeof route.meta.title === 'string' ? route.meta.title : ''))
 
 let unsubMaximize: (() => void) | null = null
 
@@ -70,7 +85,9 @@ function onClose(): void {
 
 <style scoped>
 .titlebar {
-  height: var(--titlebar-height);
+  height: calc(var(--titlebar-height) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  box-sizing: border-box;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -82,6 +99,22 @@ function onClose(): void {
 .drag-area {
   flex: 1;
   height: 100%;
+}
+
+.titlebar .menu-button {
+  display: none;
+}
+
+.mobile-title {
+  display: none;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .controls {
@@ -152,5 +185,32 @@ function onClose(): void {
 .icon.close:hover {
   background: var(--danger);
   color: #ffffff;
+}
+
+@media (max-width: 1023px) {
+  .titlebar {
+    border-bottom: 1px solid var(--line);
+  }
+  .drag-area {
+    display: none;
+  }
+  .titlebar .menu-button {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    margin-left: 4px;
+    flex-shrink: 0;
+  }
+  .mobile-title {
+    display: block;
+    flex: 1;
+    margin-left: 4px;
+  }
+}
+
+@media (max-width: 599px) {
+  .controls .accents {
+    display: none;
+  }
 }
 </style>

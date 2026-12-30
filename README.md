@@ -171,6 +171,27 @@ npm run dist
 
 `npm run dist` 会确保题库、英语发音库和本地识别模型齐全，再执行 electron-builder 打包。
 
+### 飞牛 fnOS（Web 版）
+
+同一套代码可以以 Web 服务方式运行在飞牛 fnOS 上，电脑、iPad、手机的浏览器都能访问：
+
+```powershell
+# 本机以 Web 模式启动（默认端口 3867），浏览器打开 http://localhost:3867/
+npm run build
+npm run server:build
+node scripts/run-electron-node.cjs out-server/server.cjs
+
+# 生成可手动安装的 fpk 本地调试包（不签名，仅 x86_64），输出 dist-fpk/zxstudy.fpk
+npm run fpk:build
+```
+
+- 本机启动时可通过环境变量调整路径：`STUDY_DATA_DIR`（数据目录，默认 `.data-web`）、`STUDY_RESOURCES_DIR`（题库与音频资源，默认 `build`）、`STUDY_APP_ROOT`（默认当前目录）、`STUDY_RENDERER_DIR`（默认 `out/renderer`）、`STUDY_PORT`（默认 `3867`）、`STUDY_HOST`（默认 `0.0.0.0`）。
+- fpk 构建脚本会自动下载 Linux x64 原生依赖（`better-sqlite3` Node 22 预编译包、`sherpa-onnx-linux-x64`）与 `fnpack 1.3.4`；已构建过前后端时可加 `--skip-build` 跳过重复构建；也可用 `FNPACK_BIN` 指定已有的 fnpack 路径。
+- 安装包依赖 fnOS 的 `nodejs_v22` 应用，安装后应用入口在浏览器新标签页打开 `http://<NAS 地址>:3867/`；用户数据保存在应用运行数据目录（`TRIM_PKGVAR`），日志为其中的 `app.log`。
+- Web 模式下页面已适配 iPad 与手机的横竖屏和触控操作，手机端以学习主流程为主；题库管理、导入、手动组卷与打印设置建议在电脑或横屏下使用。
+- Web 模式打印降级为浏览器打印 / 另存为 PDF，不提供服务端 PDF 生成与批量导出目录。
+- fpk 产物为未签名的本地调试包，仅支持 x86_64；正式分发前需在飞牛 fnOS 设备上安装验证并签名。
+
 ### 常用脚本
 
 | 命令 | 说明 |
@@ -179,6 +200,8 @@ npm run dist
 | `npm run dev:debug` | 开发模式并开放 9222 调试端口 |
 | `npm run start` | 预览生产构建（自动构建并启动） |
 | `npm run build` | 生产构建 |
+| `npm run server:build` | 构建 Web 服务端（`out-server/server.cjs`） |
+| `npm run fpk:build` | 构建飞牛 fnOS fpk 安装包（`dist-fpk/zxstudy.fpk`） |
 | `npm run dist` | 打包 Windows NSIS 安装包 |
 | `npm run typecheck` | 前端 + 主进程类型检查 |
 | `npm run lint` | ESLint 检查 |
@@ -203,6 +226,8 @@ npm run dist
 ├─ electron/           # 主进程、数据库、生成器、打印服务
 │  ├─ db/              # schema、仓储、导入器、题目生成器
 │  └─ print/           # 组卷、排版、答案、PDF 输出
+├─ server/             # Web 服务入口（静态托管 + /api/invoke + Web 打印）
+├─ fpk/                # 飞牛 fnOS 应用包模板（manifest、生命周期脚本、入口配置）
 ├─ shared/             # 主进程与渲染进程共享的类型、常量、校验
 ├─ src/                # Vue 渲染进程
 │  ├─ views/           # 首页、练习、考试、错题、统计、玩法、打印、管理

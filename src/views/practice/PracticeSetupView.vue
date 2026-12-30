@@ -724,5 +724,21 @@ onMounted(async () => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (max-width: 640px) {
+  .form-card {
+    padding: 14px;
+  }
+  .field-grid,
+  .mode-grid {
+    grid-template-columns: 1fr;
+  }
+  .type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mode-card {
+    padding: 12px;
+  }
+}
 </style>
 

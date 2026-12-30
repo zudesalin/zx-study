@@ -12,9 +12,12 @@
       <span class="count">{{ questions.length }} 题</span>
       <Button label="模板" size="small" text @click="openTemplates" />
       <Button label="多套" size="small" text @click="batchOpen = true" />
-      <Button label="预览" size="small" outlined :loading="busy" @click="run('preview')" />
-      <Button label="保存 PDF" size="small" :loading="busy" @click="run('save')" />
-      <Button label="直接打印" size="small" outlined :loading="busy" @click="run('print')" />
+      <template v-if="isDesktop">
+        <Button label="预览" size="small" outlined :loading="busy" @click="run('preview')" />
+        <Button label="保存 PDF" size="small" :loading="busy" @click="run('save')" />
+        <Button label="直接打印" size="small" outlined :loading="busy" @click="run('print')" />
+      </template>
+      <Button v-else label="打印 / 另存为 PDF" size="small" :loading="busy" @click="run('print')" />
     </header>
 
     <p v-if="message" class="editor-message" :class="{ 'is-error': isError }">{{ message }}</p>
@@ -328,13 +331,14 @@
           size="small"
         />
       </label>
+      <p v-if="!isDesktop" class="hint">网页版不支持批量导出到文件夹，请逐套打印或另存为 PDF。</p>
       <template #footer>
         <Button label="取消" text size="small" @click="batchOpen = false" />
         <Button
           label="选择文件夹并导出"
           size="small"
           :loading="busy"
-          :disabled="questions.length === 0"
+          :disabled="!isDesktop || questions.length === 0"
           @click="exportBatch"
         />
       </template>
@@ -353,7 +357,8 @@ import SelectButton from 'primevue/selectbutton'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
 import Checkbox from 'primevue/checkbox'
-import { contentApi, printApi, printTemplateApi, questionApi } from '@/api'
+import { contentApi, isDesktop, printApi, printTemplateApi, questionApi } from '@/api'
+import { openWebPrint } from '@/utils/web-print'
 import { useAuthStore } from '@/stores/auth.store'
 import { GRADE_LABEL, QUESTION_TYPE_LABELS, TYPES_BY_SUBJECT, ALL_TYPES } from '@shared/constants'
 import { QUESTION_PARAMS, defaultParams, type ParamField } from '@shared/question-params'
@@ -799,6 +804,11 @@ async function shufflePaper(): Promise<void> {
 
 async function exportBatch(): Promise<void> {
   if (!auth.currentUser || questions.value.length === 0 || busy.value) return
+  if (!isDesktop) {
+    isError.value = true
+    message.value = '网页版不支持批量导出到文件夹，请逐套打印或另存为 PDF'
+    return
+  }
   busy.value = true
   isError.value = false
   message.value = ''
@@ -936,6 +946,10 @@ async function run(action: 'preview' | 'save' | 'print'): Promise<void> {
     options: options.value
   }
   try {
+    if (!isDesktop) {
+      await openWebPrint(request)
+      return
+    }
     if (action === 'preview') {
       await printApi.preview(request)
       return

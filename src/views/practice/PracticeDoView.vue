@@ -538,4 +538,35 @@ onBeforeUnmount(() => {
     position: static;
   }
 }
+
+@media (max-width: 640px) {
+  .do-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .head-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .progress-track {
+    flex: 1;
+    width: auto;
+  }
+  .question-card {
+    padding: 16px 14px 14px;
+    min-height: 0;
+  }
+  .question-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .action-main {
+    flex-wrap: wrap;
+  }
+  .action-main .p-button {
+    flex: 1;
+  }
+}
 </style>

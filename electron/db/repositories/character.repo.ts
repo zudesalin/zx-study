@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { getHanziDataDir } from '../../platform'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import cnchar from 'cnchar'
@@ -186,7 +186,7 @@ export async function explainWord(word: string): Promise<string | null> {
 
 export function readStrokeData(char: string): string | null {
   if (!char || [...char].length !== 1) return null
-  const file = join(app.getAppPath(), 'node_modules', 'hanzi-writer-data', `${char}.json`)
+  const file = join(getHanziDataDir(), `${char}.json`)
   if (!existsSync(file)) return null
   return readFileSync(file, 'utf8')
 }

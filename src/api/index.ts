@@ -60,6 +60,8 @@ import type {
 } from '@shared/print'
 import { invoke } from './client'
 
+export { isDesktop } from './client'
+
 export const userApi = {
   list: () => invoke<User[]>(IPC.userList),
   create: (input: { name: string; grade: number; stage?: Stage; pin?: string | null }) =>

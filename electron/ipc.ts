@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import type { ZodType } from 'zod'
 import { IPC } from '../shared/ipc'
 import { parseImportSource, commitImportSource } from './db/import'
@@ -81,18 +80,7 @@ import {
 } from './db/repositories/relay.repo'
 import { isAsrAvailable, transcribePcm } from './asr'
 import { synthesizeSpeech } from './tts'
-import {
-  buildDocument,
-  getPayload,
-  markReady,
-  previewPdf,
-  previewRequest,
-  printRequest,
-  saveBatch,
-  saveJob,
-  saveRequest,
-  startPrintJanitor
-} from './print/service'
+import { getPrintService } from './print/registry'
 import { generateQuestionSources } from './print/document'
 import {
   deletePrintTemplate,
@@ -146,8 +134,14 @@ function validate<T>(schema: ZodType<T>, payload: unknown): T {
   return result.data
 }
 
+export type WireHandler = (payload: Payload) => Promise<IpcResponse<unknown>>
+export type ChannelBinder = (channel: string, handler: WireHandler) => void
+
+let bindChannel: ChannelBinder | null = null
+
 function handle<T>(channel: string, fn: (payload: Payload) => T | Promise<T>): void {
-  ipcMain.handle(channel, async (_event, payload: Payload) => {
+  if (!bindChannel) throw new Error('IPC 通道绑定器尚未设置')
+  bindChannel(channel, async (payload: Payload) => {
     try {
       return success(await fn(payload ?? {}))
     } catch (error) {
@@ -166,8 +160,9 @@ function readAnswers(value: unknown): QuizAnswerInput[] {
   return value as QuizAnswerInput[]
 }
 
-export function registerIpcHandlers(): void {
-  startPrintJanitor()
+export function registerIpcHandlers(bind: ChannelBinder): void {
+  bindChannel = bind
+  getPrintService().startPrintJanitor()
   handle(IPC.userList, () => listUsers())
 
   handle(IPC.userCreate, (payload) => createUser(validate(userCreateSchema, payload)))
@@ -522,30 +517,34 @@ export function registerIpcHandlers(): void {
     return commitImportSource(input.raw, input.fileName)
   })
 
-  handle(IPC.printSave, (payload) => saveRequest(validate(printRequestSchema, payload)))
+  handle(IPC.printSave, (payload) => getPrintService().saveRequest(validate(printRequestSchema, payload)))
 
-  handle(IPC.printPreview, (payload) => previewRequest(validate(printRequestSchema, payload)))
+  handle(IPC.printPreview, (payload) =>
+    getPrintService().previewRequest(validate(printRequestSchema, payload))
+  )
 
   handle(IPC.printPayload, (payload) =>
-    getPayload(validate(printTokenSchema, payload).token)
+    getPrintService().getPayload(validate(printTokenSchema, payload).token)
   )
 
   handle(IPC.printReady, (payload) => {
-    markReady(validate(printTokenSchema, payload).token)
+    getPrintService().markReady(validate(printTokenSchema, payload).token)
     return { ready: true }
   })
 
   handle(IPC.printSaveJob, (payload) =>
-    saveJob(validate(printTokenSchema, payload).token)
+    getPrintService().saveJob(validate(printTokenSchema, payload).token)
   )
 
   handle(IPC.printPreviewPdf, (payload) =>
-    previewPdf(validate(printTokenSchema, payload).token)
+    getPrintService().previewPdf(validate(printTokenSchema, payload).token)
   )
 
-  handle(IPC.printPrint, (payload) => printRequest(validate(printRequestSchema, payload)))
+  handle(IPC.printPrint, (payload) => getPrintService().printRequest(validate(printRequestSchema, payload)))
 
-  handle(IPC.printBuild, (payload) => buildDocument(validate(printRequestSchema, payload)))
+  handle(IPC.printBuild, (payload) =>
+    getPrintService().buildDocument(validate(printRequestSchema, payload))
+  )
 
   handle(IPC.printGenerate, (payload) =>
     generateQuestionSources(validate(printGenerateSchema, payload))
@@ -567,5 +566,5 @@ export function registerIpcHandlers(): void {
     return { deleted: deletePrintTemplate(input.userId, input.id) }
   })
 
-  handle(IPC.printBatch, (payload) => saveBatch(validate(printBatchSchema, payload)))
+  handle(IPC.printBatch, (payload) => getPrintService().saveBatch(validate(printBatchSchema, payload)))
 }

@@ -929,4 +929,26 @@ onMounted(async () => {
     order: -1;
   }
 }
+
+@media (max-width: 640px) {
+  .offline-card {
+    padding: 14px;
+  }
+  .form-grid,
+  .form-grid.narrow,
+  .param-grid {
+    grid-template-columns: 1fr;
+  }
+  .form-grid.narrow {
+    max-width: none;
+  }
+  .type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
 </style>

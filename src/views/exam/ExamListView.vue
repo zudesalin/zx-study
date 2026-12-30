@@ -356,4 +356,17 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .exam-card,
+  .history {
+    padding: 14px;
+  }
+  .history-item {
+    gap: 10px;
+  }
+  .history-duration {
+    min-width: 0;
+  }
+}
 </style>

@@ -4,5 +4,5 @@
     "types": ["node"],
     "lib": ["ESNext"]
   },
-  "include": ["electron/**/*.ts", "shared/**/*.ts"]
+  "include": ["electron/**/*.ts", "server/**/*.ts", "shared/**/*.ts"]
 }

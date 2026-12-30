@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { getBundledAsrDir } from './platform'
 import type {
   OfflineRecognizer as OfflineRecognizerType,
   OfflineRecognizerConfig
@@ -24,9 +24,7 @@ function loadSherpa(): SherpaModule {
 }
 
 function modelDir(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'asr', MODEL_DIR)
-    : join(app.getAppPath(), 'build', 'asr', MODEL_DIR)
+  return join(getBundledAsrDir(), MODEL_DIR)
 }
 
 function modelFile(dir: string): string | null {

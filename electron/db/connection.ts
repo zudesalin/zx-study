@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
-import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { getBundledBankPath, getUserDataDir } from '../platform'
 import { BANK_SCHEMA, LEGACY_TABLES, USER_SCHEMA } from './schema'
 
 let db: Database.Database | null = null
@@ -17,7 +17,7 @@ export function getBankPath(): string {
 }
 
 export function getUserDbPath(): string {
-  return join(app.getPath('userData'), 'study-platform.db')
+  return join(getUserDataDir(), 'study-platform.db')
 }
 
 function hasTable(target: Database.Database, name: string): boolean {
@@ -42,9 +42,7 @@ function readBankVersion(file: string): string | null {
 
 /** 随包分发的题库库位置 */
 function bundledBankPath(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'bank.db')
-    : join(app.getAppPath(), 'build', 'bank.db')
+  return getBundledBankPath()
 }
 
 /**
@@ -52,9 +50,9 @@ function bundledBankPath(): string {
  * 用户库永远不随包分发，缺失时自动创建。
  */
 function ensureBankFile(): string {
-  const target = join(app.getPath('userData'), 'bank.db')
+  const target = join(getUserDataDir(), 'bank.db')
   const source = bundledBankPath()
-  mkdirSync(app.getPath('userData'), { recursive: true })
+  mkdirSync(getUserDataDir(), { recursive: true })
 
   if (!existsSync(source)) {
     // 开发环境尚未构建题库时，退化为在本地生成空库，避免启动失败
@@ -168,7 +166,7 @@ function migrateUserColumns(target: Database.Database): void {
 
 export function initDb(): Database.Database {
   const userFile = getUserDbPath()
-  migratePracticePapers(join(app.getPath('userData'), 'bank.db'), userFile)
+  migratePracticePapers(join(getUserDataDir(), 'bank.db'), userFile)
   bankPath = ensureBankFile()
   db = new Database(userFile)
   db.pragma('journal_mode = WAL')
@@ -208,7 +206,7 @@ function migrateLegacy(target: Database.Database): void {
 }
 
 export function isFreshDatabase(): boolean {
-  const file = join(app.getPath('userData'), 'study-platform.db')
+  const file = join(getUserDataDir(), 'study-platform.db')
   return !existsSync(file)
 }
 

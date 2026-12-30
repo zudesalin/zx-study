@@ -332,4 +332,9 @@ onMounted(async () => {
 .pager .num { font-size: 12.5px; }
 
 .remove-text { margin: 0; line-height: 1.7; color: var(--ink-soft); }
+
+@media (max-width: 640px) {
+  .filters { padding: 10px 12px; gap: 10px; }
+  .filter-hint { margin-left: 0; padding-bottom: 0; }
+}
 </style>

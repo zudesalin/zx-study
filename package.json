@@ -12,6 +12,8 @@
     "asr:fetch": "node scripts/ensure-asr.cjs",
     "audio:build": "esbuild scripts/build-audio.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --external:msedge-tts --outfile=.tmp/build-audio.cjs && node scripts/run-electron-node.cjs .tmp/build-audio.cjs",
     "start": "electron-vite preview",
+    "server:build": "esbuild server/index.ts --bundle --platform=node --format=cjs --target=node22 --external:better-sqlite3 --external:sherpa-onnx-node --outfile=out-server/server.cjs",
+    "fpk:build": "node scripts/build-fpk.mjs",
     "seed:build": "esbuild scripts/build-bank.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --external:electron --outfile=.tmp/build-bank.cjs && node scripts/run-electron-node.cjs .tmp/build-bank.cjs",
     "seed:difficulty": "esbuild scripts/reclassify-bank.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --external:electron --outfile=.tmp/reclassify-bank.cjs && node scripts/run-electron-node.cjs .tmp/reclassify-bank.cjs",
     "rebuild": "electron-rebuild -f -w better-sqlite3",

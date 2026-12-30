@@ -138,4 +138,13 @@ const entries = computed(() => [
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (max-width: 640px) {
+  .play-grid {
+    grid-template-columns: 1fr;
+  }
+  .play-card {
+    padding: 14px;
+  }
+}
 </style>

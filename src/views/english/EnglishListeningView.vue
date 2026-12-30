@@ -1271,4 +1271,19 @@ onBeforeUnmount(() => {
     max-height: 320px;
   }
 }
+
+@media (max-width: 640px) {
+  .word-panel {
+    max-height: 260px;
+  }
+  .quiz-panel {
+    padding: 14px 12px 16px;
+  }
+  .word-main {
+    min-width: 64px;
+  }
+  .option-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

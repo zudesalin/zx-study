@@ -1,15 +1,16 @@
 <template>
-  <div class="print-root" :class="{ 'is-plain': !preview }">
-    <div v-if="preview" class="preview-toolbar">
-      <strong>打印预览</strong>
+  <div class="print-root" :class="{ 'is-plain': !showToolbar }">
+    <div v-if="showToolbar" class="preview-toolbar">
+      <strong>{{ isDesktop ? '打印预览' : '打印' }}</strong>
       <span class="grow">{{ doc ? `${doc.title} · ${doc.meta.questionCount} 题` : '' }}</span>
-      <Button label="保存 PDF" size="small" :loading="busy" @click="save" />
+      <Button v-if="isDesktop" label="保存 PDF" size="small" :loading="busy" @click="save" />
+      <Button v-else label="打印 / 另存为 PDF" size="small" @click="printInBrowser" />
       <Button label="关闭" size="small" text @click="close" />
     </div>
-    <p v-if="preview && message" class="preview-message" :class="{ 'is-error': isError }">
+    <p v-if="showToolbar && message" class="preview-message" :class="{ 'is-error': isError }">
       {{ message }}
     </p>
-    <p v-if="preview && pdfLoading" class="pdf-loading">正在生成分页预览…</p>
+    <p v-if="isDesktop && preview && pdfLoading" class="pdf-loading">正在生成分页预览…</p>
 
     <div v-if="loading" class="print-loading">正在生成打印页面…</div>
     <div v-else-if="error" class="print-error">{{ error }}</div>
@@ -33,7 +34,7 @@ import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { printApi } from '@/api'
+import { isDesktop, printApi } from '@/api'
 import { PAPER_SIZES, type PrintDocument } from '@shared/print'
 import PrintPaper from './PrintPaper.vue'
 
@@ -42,6 +43,9 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 const route = useRoute()
 const token = typeof route.query.token === 'string' ? route.query.token : ''
 const preview = route.query.preview === '1'
+const autoprint = route.query.autoprint === '1'
+// 网页版始终显示工具条（浏览器打印入口）；桌面端仅分页预览窗口显示
+const showToolbar = computed<boolean>(() => preview || !isDesktop)
 
 const doc = ref<PrintDocument | null>(null)
 const loading = ref(true)
@@ -68,7 +72,7 @@ const shellStyle = computed(() => ({
   width: `${pageSize.value.width}mm`,
   minHeight: `${pageSize.value.height}mm`,
   padding: `16mm 14mm ${bottomMarginMm.value}mm`,
-  zoom: preview ? scale.value : 1
+  zoom: showToolbar.value ? scale.value : 1
 }))
 
 function applyPageStyle(): void {
@@ -79,9 +83,10 @@ function applyPageStyle(): void {
 }
 
 function updateScale(): void {
-  if (!preview) return
+  if (!showToolbar.value) return
   const widthPx = (pageSize.value.width * 96) / 25.4
-  scale.value = Math.min(1, Math.max(0.4, (window.innerWidth - 48) / widthPx))
+  const minScale = isDesktop ? 0.4 : 0.25
+  scale.value = Math.min(1, Math.max(minScale, (window.innerWidth - 48) / widthPx))
 }
 
 function notifyError(cause: unknown): void {
@@ -97,7 +102,7 @@ function base64ToBytes(value: string): Uint8Array {
 }
 
 async function loadPdfPreview(): Promise<void> {
-  if (!preview) return
+  if (!preview || !isDesktop) return
   pdfLoading.value = true
   try {
     const payload = await printApi.previewPdf(token)
@@ -143,8 +148,18 @@ async function save(): Promise<void> {
   }
 }
 
+function printInBrowser(): void {
+  window.print()
+}
+
 function close(): void {
   window.close()
+  // 网页版若是在当前标签打开的打印页，脚本无法关闭标签，则退回学习首页
+  if (!isDesktop) {
+    window.setTimeout(() => {
+      if (!window.closed) window.location.hash = '#/home'
+    }, 200)
+  }
 }
 
 onMounted(async () => {
@@ -167,7 +182,11 @@ onMounted(async () => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
     })
     await printApi.ready(token)
-    void loadPdfPreview()
+    if (isDesktop) {
+      void loadPdfPreview()
+    } else if (autoprint) {
+      window.setTimeout(() => window.print(), 250)
+    }
   } catch (cause) {
     loading.value = false
     error.value = cause instanceof Error ? cause.message : '打印页面加载失败'

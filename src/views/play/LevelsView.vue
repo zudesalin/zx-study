@@ -485,4 +485,15 @@ onMounted(async () => {
   gap: 10px;
   margin-top: 8px;
 }
+
+@media (max-width: 640px) {
+  .level-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+  .result-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
 </style>

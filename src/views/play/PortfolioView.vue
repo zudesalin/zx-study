@@ -259,4 +259,13 @@ onMounted(load)
     grid-template-columns: 1.8fr 0.7fr 0.6fr 0.7fr 0.7fr 1.1fr 0.8fr;
   }
 }
+
+@media (max-width: 640px) {
+  .history-table {
+    overflow-x: auto;
+  }
+  .history-row {
+    min-width: 600px;
+  }
+}
 </style>

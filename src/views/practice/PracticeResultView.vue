@@ -360,4 +360,17 @@ onMounted(load)
   display: flex;
   gap: 8px;
 }
+
+@media (max-width: 640px) {
+  .review-item {
+    padding: 14px;
+  }
+  .item-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .status {
+    margin-left: 0;
+  }
+}
 </style>

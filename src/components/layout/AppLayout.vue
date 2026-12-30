@@ -1,9 +1,10 @@
 <template>
-  <div class="shell">
-    <AppSidebar @switch-user="switchUser" />
+  <div class="shell app-shell" :class="{ 'is-drawer-open': drawerOpen }">
+    <AppSidebar class="app-sidebar" @switch-user="switchUser" />
+    <div v-if="drawerOpen" class="drawer-backdrop" @click="drawerOpen = false" />
     <div class="main">
-      <AppTitleBar />
-      <main class="content">
+      <AppTitleBar @toggle-menu="drawerOpen = !drawerOpen" />
+      <main ref="contentEl" class="content">
         <router-view v-slot="{ Component }">
           <div :key="route.fullPath" class="view-host">
             <component :is="Component" />
@@ -16,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppTitleBar from './AppTitleBar.vue'
@@ -27,12 +28,33 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
+// 窄屏（iPad 竖屏、手机）下侧边栏收进抽屉，由标题栏按钮开合
+const drawerOpen = ref(false)
+const contentEl = ref<HTMLElement | null>(null)
+
+watch(
+  () => route.fullPath,
+  () => {
+    drawerOpen.value = false
+    contentEl.value?.scrollTo({ top: 0 })
+  }
+)
+
+function onResize(): void {
+  if (window.innerWidth >= 1024 && drawerOpen.value) drawerOpen.value = false
+}
+
 function switchUser(): void {
+  drawerOpen.value = false
   auth.logout()
   router.push('/')
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && drawerOpen.value) {
+    drawerOpen.value = false
+    return
+  }
   if (!event.altKey) return
   const map: Record<string, string> = {
     '1': '/home',
@@ -47,14 +69,21 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', onResize)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', onResize)
+})
 </script>
 
 <style scoped>
 .shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -72,6 +101,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .view-host {

@@ -434,4 +434,12 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .gate {
+    height: 100vh;
+    height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+}
 </style>

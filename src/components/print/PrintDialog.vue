@@ -19,15 +19,19 @@
         :title-placeholder="store.meta.title ?? '默认使用来源标题'"
       />
       <p v-if="message" class="dialog-message" :class="{ 'is-error': isError }">{{ message }}</p>
+      <p v-if="!isDesktop" class="dialog-hint">网页版将打开打印页，通过浏览器打印；在打印对话框中可选择“另存为 PDF”。</p>
     </div>
 
     <template #footer>
       <div class="dialog-footer">
         <Button label="取消" text size="small" @click="store.close()" />
         <span class="grow" />
-        <Button label="预览" severity="secondary" outlined size="small" :loading="busy" @click="preview" />
-        <Button label="保存 PDF" size="small" :loading="busy" @click="save" />
-        <Button label="直接打印" size="small" outlined :loading="busy" @click="print" />
+        <template v-if="isDesktop">
+          <Button label="预览" severity="secondary" outlined size="small" :loading="busy" @click="preview" />
+          <Button label="保存 PDF" size="small" :loading="busy" @click="save" />
+          <Button label="直接打印" size="small" outlined :loading="busy" @click="print" />
+        </template>
+        <Button v-else label="打印 / 另存为 PDF" size="small" :loading="busy" @click="print" />
       </div>
     </template>
   </Dialog>
@@ -37,7 +41,8 @@
 import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
-import { printApi } from '@/api'
+import { isDesktop, printApi } from '@/api'
+import { openWebPrint } from '@/utils/web-print'
 import { useAuthStore } from '@/stores/auth.store'
 import { usePrintStore } from '@/stores/print.store'
 import { defaultPrintOptions, type PrintOptions, type PrintRequest } from '@shared/print'
@@ -112,6 +117,11 @@ async function run(action: 'preview' | 'save' | 'print'): Promise<void> {
   message.value = ''
   isError.value = false
   try {
+    if (!isDesktop) {
+      await openWebPrint(request)
+      store.close()
+      return
+    }
     if (action === 'preview') {
       await printApi.preview(request)
       store.close()
@@ -159,6 +169,13 @@ function print(): void {
   margin: 0;
   font-size: 12px;
   color: var(--success);
+}
+
+.dialog-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-faint);
 }
 
 .dialog-message.is-error {

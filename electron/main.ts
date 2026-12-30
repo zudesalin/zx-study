@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { closeDb, initDb } from './db/connection'
 import { registerIpcHandlers } from './ipc'
 import { runtimeConfig } from './config'
+import { initPlatform } from './platform'
+import { setPrintService } from './print/registry'
+import { electronPrintService } from './print/service'
 
 const APP_ID = 'com.zhengxian.study'
 
@@ -75,8 +78,18 @@ app.setAppUserModelId(APP_ID)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
 app.whenReady().then(() => {
+  initPlatform({
+    userDataDir: app.getPath('userData'),
+    resourcesDir: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'),
+    appRootDir: app.getAppPath()
+  })
+  setPrintService(electronPrintService)
   initDb()
-  registerIpcHandlers()
+  registerIpcHandlers((channel, handler) => {
+    ipcMain.handle(channel, (_event, payload) =>
+      handler((payload ?? {}) as Record<string, unknown>)
+    )
+  })
   registerWindowControls()
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(permission === 'media')

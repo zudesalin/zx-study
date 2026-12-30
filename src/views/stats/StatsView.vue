@@ -591,4 +591,20 @@ onMounted(load)
     display: none;
   }
 }
+
+@media (max-width: 640px) {
+  .subject-row {
+    grid-template-columns: 48px minmax(0, 1fr) 40px 48px;
+    gap: 8px;
+  }
+  .history-table {
+    overflow-x: auto;
+  }
+  .history-row {
+    min-width: 500px;
+  }
+  .doing-row {
+    flex-wrap: wrap;
+  }
+}
 </style>

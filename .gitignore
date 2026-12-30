@@ -1,7 +1,10 @@
 node_modules/
 out/
+out-server/
 dist/
+dist-fpk/
 .tmp/
+.data-web/
 release/
 .trae-html-share-packages/
 *.log
