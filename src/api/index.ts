@@ -59,6 +59,11 @@ import type {
   PrintSourceQuestion
 } from '@shared/print'
 import type {
+  DouyinDownloadProgress,
+  DouyinResolveResult,
+  DouyinStartResult
+} from '@shared/douyin'
+import type {
   VideoAdminAuthResult,
   VideoAdminConfig,
   VideoAdminItem,
@@ -367,7 +372,15 @@ export const videoApi = {
     invoke<VideoDirectorySettings>(IPC.videoAdminGetSettings, { token }),
   adminSaveSettings: (token: string, rootDirs: string[]) =>
     invoke<VideoDirectorySettings>(IPC.videoAdminSaveSettings, { token, rootDirs }),
-  adminScan: (token: string) => invoke<VideoScanResult>(IPC.videoAdminScan, { token })
+  adminScan: (token: string) => invoke<VideoScanResult>(IPC.videoAdminScan, { token }),
+  douyinResolve: (token: string, text: string) =>
+    invoke<DouyinResolveResult>(IPC.videoAdminDouyinResolve, { token, text }),
+  douyinStart: (token: string, text: string, input: VideoInput) =>
+    invoke<DouyinStartResult>(IPC.videoAdminDouyinStart, { token, text, input }),
+  douyinProgress: (token: string, jobId: string) =>
+    invoke<DouyinDownloadProgress>(IPC.videoAdminDouyinProgress, { token, jobId }),
+  douyinCancel: (token: string, jobId: string) =>
+    invoke<{ canceled: boolean }>(IPC.videoAdminDouyinCancel, { token, jobId })
 }
 
 /**

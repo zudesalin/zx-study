@@ -113,6 +113,12 @@ import { issuePlayToken } from './video/play-token'
 import { resolveVideoSource, validateExternalVideoPath } from './video/source'
 import { getVideoRootDirs, saveVideoRootDirs, scanVideoRootDirs } from './video/sync'
 import { getVideoTransferService } from './video/transfer'
+import {
+  cancelDouyinJob,
+  getDouyinJobProgress,
+  resolveDouyinVideo,
+  startDouyinJob
+} from './video/douyin'
 import type { IpcResponse, NewQuestion, PracticeConfig, QuizAnswerInput } from '../shared/types'
 import {
   answerSchema,
@@ -155,7 +161,11 @@ import {
   videoAdminImportSchema,
   videoAdminReferenceSchema,
   videoAdminSaveSettingsSchema,
-  videoAdminScanSchema
+  videoAdminScanSchema,
+  videoAdminDouyinResolveSchema,
+  videoAdminDouyinStartSchema,
+  videoAdminDouyinProgressSchema,
+  videoAdminDouyinCancelSchema
 } from '../shared/validators'
 import { ValidationError } from './errors'
 
@@ -785,5 +795,29 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
     const input = validate(videoAdminScanSchema, payload)
     requireAdminToken(input.token)
     return scanVideoRootDirs()
+  })
+
+  handle(IPC.videoAdminDouyinResolve, async (payload) => {
+    const input = validate(videoAdminDouyinResolveSchema, payload)
+    requireAdminToken(input.token)
+    return resolveDouyinVideo(input.text)
+  })
+
+  handle(IPC.videoAdminDouyinStart, (payload) => {
+    const input = validate(videoAdminDouyinStartSchema, payload)
+    requireAdminToken(input.token)
+    return startDouyinJob(input.text, input.input)
+  })
+
+  handle(IPC.videoAdminDouyinProgress, (payload) => {
+    const input = validate(videoAdminDouyinProgressSchema, payload)
+    requireAdminToken(input.token)
+    return getDouyinJobProgress(input.jobId)
+  })
+
+  handle(IPC.videoAdminDouyinCancel, (payload) => {
+    const input = validate(videoAdminDouyinCancelSchema, payload)
+    requireAdminToken(input.token)
+    return cancelDouyinJob(input.jobId)
   })
 }

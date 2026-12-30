@@ -120,7 +120,11 @@ export const IPC = {
   videoAdminReference: 'video:admin-reference',
   videoAdminGetSettings: 'video:admin-get-settings',
   videoAdminSaveSettings: 'video:admin-save-settings',
-  videoAdminScan: 'video:admin-scan'
+  videoAdminScan: 'video:admin-scan',
+  videoAdminDouyinResolve: 'video:admin-douyin-resolve',
+  videoAdminDouyinStart: 'video:admin-douyin-start',
+  videoAdminDouyinProgress: 'video:admin-douyin-progress',
+  videoAdminDouyinCancel: 'video:admin-douyin-cancel'
 } as const
 
 export const IPC_CHANNELS = Object.values(IPC) as string[]

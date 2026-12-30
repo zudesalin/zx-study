@@ -41,7 +41,10 @@ const UPLOAD_FLOW_CHANNELS = new Set([
   'video:admin-delete',
   'video:admin-finalize',
   'video:admin-import',
-  'video:admin-reference'
+  'video:admin-reference',
+  'video:admin-douyin-resolve',
+  'video:admin-douyin-start',
+  'video:admin-douyin-cancel'
 ])
 
 const MIME_TYPES: Record<string, string> = {

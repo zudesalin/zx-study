@@ -406,6 +406,8 @@ CREATE TABLE IF NOT EXISTS video (
   sort          INTEGER NOT NULL DEFAULT 0,
   status        TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('published','draft')),
   source_type   TEXT NOT NULL DEFAULT 'file' CHECK(source_type IN ('file','path')),
+  origin        TEXT NOT NULL DEFAULT 'local',
+  author        TEXT,
   missing       INTEGER NOT NULL DEFAULT 0,
   description   TEXT,
   file_name     TEXT,

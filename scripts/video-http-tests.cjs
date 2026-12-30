@@ -538,6 +538,28 @@ test('统一网关前缀 /app/zxstudy 下静态页、invoke、POST 上传与播�
     }).then((res) => res.json())
     assert.equal(created.code, 200)
 
+    const douyinInvalid = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'video:admin-douyin-resolve',
+        payload: { token: auth.data.token, text: '没有抖音链接的文本' }
+      })
+    }).then((res) => res.json())
+    assert.equal(douyinInvalid.code, 400)
+    assert.match(douyinInvalid.message, /链接无效/)
+
+    const douyinNoAuth = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'video:admin-douyin-resolve',
+        payload: { token: '', text: 'https://www.douyin.com/video/6961737553342991651' }
+      })
+    }).then((res) => res.json())
+    assert.equal(douyinNoAuth.code, 400)
+    assert.match(douyinNoAuth.message, /管理登录已失效/)
+
     const uploaded = await upload(
       created.data.id,
       '网关视频.mp4',

@@ -4,6 +4,7 @@ import type {
   VideoAdminItem,
   VideoAdminListFilter,
   VideoInput,
+  VideoOrigin,
   VideoProgressResult,
   VideoSourceType,
   VideoStatus,
@@ -21,6 +22,8 @@ interface VideoRow {
   sort: number
   status: VideoStatus
   source_type: VideoSourceType
+  origin: VideoOrigin | null
+  author: string | null
   missing: number
   description: string | null
   file_name: string | null
@@ -63,6 +66,8 @@ function mapAdmin(row: VideoRow): VideoRecord {
     sort: row.sort,
     status: row.status,
     sourceType: row.source_type,
+    origin: row.origin === 'douyin' ? 'douyin' : 'local',
+    author: row.author,
     missing: Boolean(row.missing),
     description: row.description,
     externalPath: row.external_path,
@@ -106,6 +111,21 @@ export function getVideo(id: number): VideoRecord | null {
   if (!Number.isInteger(id) || id <= 0) return null
   const row = getRow(id)
   return row ? mapAdmin(row) : null
+}
+
+/** 标记视频来源（本地上传 / 抖音链接）与作者，供家长端列表展示。 */
+export function setVideoOrigin(
+  id: number,
+  origin: VideoOrigin,
+  author: string | null = null
+): VideoRecord {
+  const db = getDb()
+  db.prepare(
+    "UPDATE video SET origin = ?, author = ?, updated_at = datetime('now','localtime') WHERE id = ?"
+  ).run(origin, author, id)
+  const updated = getVideo(id)
+  if (!updated) throw new ValidationError('视频不存在')
+  return updated
 }
 
 export function createVideo(input: CreateVideoInput): VideoRecord {

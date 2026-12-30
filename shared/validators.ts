@@ -473,3 +473,23 @@ export const videoAdminSaveSettingsSchema = z.object({
 export const videoAdminScanSchema = z.object({
   token: z.string().min(1, '管理登录已失效，请重新输入管理密码')
 })
+
+const douyinTextSchema = z.string().trim().min(1, '请粘贴抖音分享链接或分享文本').max(5000, '分享文本过长')
+
+export const videoAdminDouyinResolveSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  text: douyinTextSchema
+})
+
+export const videoAdminDouyinStartSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  text: douyinTextSchema,
+  input: videoInputSchema
+})
+
+export const videoAdminDouyinProgressSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  jobId: z.string().trim().min(1, '下载任务不存在').max(100)
+})
+
+export const videoAdminDouyinCancelSchema = videoAdminDouyinProgressSchema

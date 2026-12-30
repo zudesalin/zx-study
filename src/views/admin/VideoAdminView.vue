@@ -173,6 +173,7 @@
                           <div class="row-title">
                             <span class="rowt-name" :title="item.title">{{ item.title }}</span>
                             <span v-if="item.sourceType === 'path'" class="ref-badge">引用</span>
+                            <span v-if="item.origin === 'douyin'" class="dy-badge">抖音</span>
                             <span v-if="item.missing" class="miss-badge">文件缺失</span>
                           </div>
                           <div class="row-sub" :title="fileSubtitle(item)">{{ fileSubtitle(item) }}</div>
@@ -211,6 +212,7 @@
                     <div class="row-title">
                       <span class="rowt-name" :title="item.title">{{ item.title }}</span>
                       <span v-if="item.sourceType === 'path'" class="ref-badge">引用</span>
+                      <span v-if="item.origin === 'douyin'" class="dy-badge">抖音</span>
                       <span v-if="item.missing" class="miss-badge">文件缺失</span>
                     </div>
                     <div class="row-sub">{{ fileSubtitle(item) }}</div>
@@ -251,27 +253,39 @@
       modal
       :draggable="false"
       :header="editing ? '编辑视频' : '上传新视频'"
-      :style="{ width: '560px' }"
+      :style="{ width: '600px' }"
       :dismissable-mask="!busy"
       :closable="!busy"
     >
-      <div class="form-body">
+      <div ref="formBodyRef" class="form-body">
         <div v-if="!editing" class="source-tabs">
           <button
             type="button"
             class="source-tab"
             :class="{ on: sourceMode === 'file' }"
-            @click="sourceMode = 'file'"
+            :disabled="busy"
+            @click="selectSourceMode('file')"
           >
-            上传文件
+            选择文件
+          </button>
+          <button
+            type="button"
+            class="source-tab"
+            :class="{ on: sourceMode === 'douyin' }"
+            :disabled="busy"
+            @click="selectSourceMode('douyin')"
+          >
+            <i class="pi pi-link" />
+            抖音链接
           </button>
           <button
             type="button"
             class="source-tab"
             :class="{ on: sourceMode === 'path' }"
-            @click="sourceMode = 'path'"
+            :disabled="busy"
+            @click="selectSourceMode('path')"
           >
-            引用路径
+            引用 NAS 路径
           </button>
         </div>
         <p v-if="editing && editing.sourceType === 'file'" class="hint">
@@ -331,8 +345,62 @@
           </small>
         </label>
 
+        <div v-if="sourceMode === 'douyin' && !editing" class="douyin-panel">
+          <div class="field">
+            <span>粘贴抖音分享链接或分享文本</span>
+            <div class="paste-box">
+              <textarea
+                v-model="douyinText"
+                class="paste-input"
+                rows="3"
+                placeholder="例如：7.43 复制打开抖音，看看【数学王老师的作品】四年级上册期末总复习 https://v.douyin.com/xxxx/"
+                @input="onDouyinInput"
+              />
+              <button type="button" class="paste-btn" :disabled="busy" @click="pasteFromClipboard">
+                <i class="pi pi-clipboard" />
+                粘贴
+              </button>
+            </div>
+          </div>
+          <p v-if="douyinText.trim() && !douyinLinkDetected" class="hint">
+            未识别到抖音链接：请粘贴包含 v.douyin.com 短链或 douyin.com/video/... 的分享文本。
+          </p>
+          <p v-if="douyinHint" class="hint dy-hint">{{ douyinHint }}</p>
+          <div v-if="douyinParsing" class="parse-row parsing">
+            <div class="dy-cover"><i class="pi pi-spin pi-spinner" /></div>
+            <div class="dy-meta">
+              <div class="dy-title">正在解析抖音链接…</div>
+              <div class="dy-sub">正在读取标题、作者与视频地址，请稍候</div>
+            </div>
+          </div>
+          <div v-else-if="douyinInfo" class="parse-row">
+            <div class="dy-cover"><i class="pi pi-play" /></div>
+            <div class="dy-meta">
+              <div class="dy-title">{{ douyinInfo.title }}</div>
+              <div class="dy-meta-line">
+                <span class="ok-badge"><i class="pi pi-check" /> 已解析到视频</span>
+              </div>
+              <div class="dy-sub">
+                <template v-if="douyinInfo.author">作者：{{ douyinInfo.author }}</template>
+                <template v-if="douyinInfo.author && douyinInfo.durationSec"> · </template>
+                <template v-if="douyinInfo.durationSec">
+                  时长 {{ formatVideoDuration(douyinInfo.durationSec) }}
+                </template>
+                <template v-if="douyinInfo.sizeBytes && (douyinInfo.author || douyinInfo.durationSec)">
+                  ·
+                </template>
+                <template v-if="douyinInfo.sizeBytes">
+                  约 {{ formatVideoSize(douyinInfo.sizeBytes) }}
+                </template>
+              </div>
+              <div class="dy-sub dy-note">{{ douyinInfo.downloadNote }}</div>
+            </div>
+          </div>
+          <p v-if="douyinError" class="form-error dy-error" role="alert">{{ douyinError }}</p>
+        </div>
+
         <label class="field">
-          <span>标题（必填）</span>
+          <span>{{ sourceMode === 'douyin' && !editing ? '标题（已自动填入，可修改）' : '标题（必填）' }}</span>
           <input
             v-model="form.title"
             class="input"
@@ -393,9 +461,21 @@
           </div>
           <p v-if="formError" class="form-error footer-error" role="alert">{{ formError }}</p>
           <div class="dialog-actions">
-            <button type="button" class="btn" :disabled="busy" @click="formVisible = false">取消</button>
-            <button type="button" class="btn primary" :disabled="busy" @click="submitForm">
-              {{ busy ? '处理中…' : editing ? '保存修改' : sourceMode === 'path' ? '保存引用' : '保存并上传' }}
+            <button
+              type="button"
+              class="btn"
+              :disabled="busy && !douyinJobId"
+              @click="onFooterCancel"
+            >
+              {{ douyinJobId ? '取消下载' : '取消' }}
+            </button>
+            <button
+              type="button"
+              class="btn primary"
+              :disabled="busy || (sourceMode === 'douyin' && !editing && douyinParsing)"
+              @click="submitForm"
+            >
+              {{ primaryActionText }}
             </button>
           </div>
         </div>
@@ -497,6 +577,7 @@ import {
   type VideoStatus,
   type VideoTerm
 } from '@shared/video'
+import { extractDouyinLink, type DouyinVideoInfo } from '@shared/douyin'
 
 const TOKEN_KEY = 'zxstudy.videoAdminToken'
 const GRADE_LABELS = ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']
@@ -754,9 +835,11 @@ async function saveSettings(): Promise<void> {
 }
 
 // ---------- upload / edit dialog ----------
+type SourceMode = 'file' | 'douyin' | 'path'
 const formVisible = ref(false)
+const formBodyRef = ref<HTMLDivElement | null>(null)
 const editing = ref<VideoAdminItem | null>(null)
-const sourceMode = ref<'file' | 'path'>('file')
+const sourceMode = ref<SourceMode>('file')
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const fileError = ref('')
@@ -765,6 +848,34 @@ const busy = ref(false)
 const uploadPercent = ref(0)
 const uploadPhase = ref('')
 const formError = ref('')
+
+const douyinText = ref('')
+const douyinInfo = ref<DouyinVideoInfo | null>(null)
+const douyinParsing = ref(false)
+const douyinError = ref('')
+const douyinHint = ref('')
+const douyinJobId = ref<string | null>(null)
+let douyinSeq = 0
+let douyinDebounceTimer: number | undefined
+let douyinPollTimer: number | undefined
+let lastAutoTitle = ''
+
+const douyinLinkDetected = computed(() => Boolean(extractDouyinLink(douyinText.value)))
+
+const primaryActionText = computed(() => {
+  if (editing.value) return busy.value ? '处理中…' : '保存修改'
+  if (sourceMode.value === 'path') return busy.value ? '处理中…' : '保存引用'
+  if (sourceMode.value === 'douyin') {
+    if (douyinJobId.value) {
+      if (uploadPhase.value.includes('下载')) return '下载中…'
+      if (uploadPhase.value.includes('保存')) return '保存中…'
+      return '解析中…'
+    }
+    if (douyinParsing.value) return '解析中…'
+    return '解析并下载'
+  }
+  return busy.value ? '处理中…' : '保存并上传'
+})
 
 const form = reactive<{
   title: string
@@ -778,6 +889,8 @@ const form = reactive<{
 
 function resetFormState(): void {
   pickSeq += 1
+  douyinSeq += 1
+  stopDouyinTimers()
   formError.value = ''
   fileError.value = ''
   uploadPercent.value = 0
@@ -785,6 +898,13 @@ function resetFormState(): void {
   dragOver.value = false
   selectedFile.value = null
   if (fileInput.value) fileInput.value.value = ''
+  douyinText.value = ''
+  douyinInfo.value = null
+  douyinParsing.value = false
+  douyinError.value = ''
+  douyinHint.value = ''
+  douyinJobId.value = null
+  lastAutoTitle = ''
 }
 
 function openUpload(): void {
@@ -813,6 +933,295 @@ function openEdit(item: VideoAdminItem): void {
   form.description = item.description ?? ''
   form.path = item.externalPath ?? ''
   formVisible.value = true
+}
+
+function selectSourceMode(mode: SourceMode): void {
+  if (busy.value) return
+  sourceMode.value = mode
+  formError.value = ''
+  if (mode === 'douyin' && douyinText.value.trim() && !douyinInfo.value && !douyinParsing.value) {
+    onDouyinInput()
+  }
+}
+
+function stopDouyinPolling(): void {
+  if (douyinPollTimer !== undefined) {
+    window.clearTimeout(douyinPollTimer)
+    douyinPollTimer = undefined
+  }
+}
+
+function stopDouyinTimers(): void {
+  if (douyinDebounceTimer !== undefined) {
+    window.clearTimeout(douyinDebounceTimer)
+    douyinDebounceTimer = undefined
+  }
+  stopDouyinPolling()
+}
+
+function setDouyinError(message: string): void {
+  douyinError.value = message
+  if (message && formBodyRef.value) formBodyRef.value.scrollTop = 0
+}
+
+function onDouyinInput(): void {
+  if (douyinDebounceTimer !== undefined) {
+    window.clearTimeout(douyinDebounceTimer)
+    douyinDebounceTimer = undefined
+  }
+  douyinError.value = ''
+  douyinHint.value = ''
+  douyinSeq += 1
+  douyinParsing.value = false
+  if (!extractDouyinLink(douyinText.value)) {
+    douyinInfo.value = null
+    return
+  }
+  douyinInfo.value = null
+  douyinDebounceTimer = window.setTimeout(() => {
+    douyinDebounceTimer = undefined
+    void resolveDouyin(true)
+  }, 600)
+}
+
+async function pasteFromClipboard(): Promise<void> {
+  douyinError.value = ''
+  douyinHint.value = ''
+  try {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      throw new Error('当前浏览器不支持读取剪贴板')
+    }
+    const text = await navigator.clipboard.readText()
+    if (!text || !text.trim()) {
+      setDouyinError('剪贴板为空，请先复制抖音分享链接或分享文本')
+      return
+    }
+    douyinText.value = text.trim()
+    trace('已从剪贴板粘贴抖音分享文本')
+    onDouyinInput()
+  } catch (error) {
+    traceError('读取剪贴板失败', error)
+    setDouyinError('无法读取剪贴板，请长按输入框手动粘贴抖音分享链接或分享文本')
+  }
+}
+
+async function resolveDouyin(showError = true): Promise<boolean> {
+  const text = douyinText.value.trim()
+  if (!text) {
+    if (showError) setDouyinError('请粘贴抖音分享链接或分享文本')
+    return false
+  }
+  if (!extractDouyinLink(text)) {
+    if (showError) {
+      setDouyinError('未识别到抖音链接：请粘贴包含 v.douyin.com 或 douyin.com/video/... 的分享文本')
+    }
+    return false
+  }
+  const seq = ++douyinSeq
+  douyinParsing.value = true
+  douyinError.value = ''
+  douyinHint.value = ''
+  trace('开始解析抖音链接')
+  try {
+    const result = await videoApi.douyinResolve(token.value, text)
+    if (seq !== douyinSeq) return false
+    douyinInfo.value = result.info
+    const autoTitle = result.info.title.slice(0, 80)
+    if ((!form.title.trim() || form.title === lastAutoTitle) && autoTitle) {
+      form.title = autoTitle
+      lastAutoTitle = autoTitle
+    }
+    trace('抖音解析成功', {
+      awemeId: result.info.awemeId,
+      title: result.info.title,
+      author: result.info.author,
+      watermarkFree: result.info.watermarkFree
+    })
+    return true
+  } catch (error) {
+    if (seq !== douyinSeq) return false
+    douyinInfo.value = null
+    const message = traceError('抖音解析失败', error)
+    if (handleAuthError(error)) {
+      formVisible.value = false
+      return false
+    }
+    if (showError) setDouyinError(message)
+    return false
+  } finally {
+    if (seq === douyinSeq) douyinParsing.value = false
+  }
+}
+
+function startDouyinPolling(jobId: string): void {
+  stopDouyinPolling()
+  const poll = async (): Promise<void> => {
+    if (douyinJobId.value !== jobId) return
+    try {
+      const progress = await videoApi.douyinProgress(token.value, jobId)
+      if (douyinJobId.value !== jobId) return
+      if (progress.status === 'resolving') {
+        uploadPhase.value = '正在解析抖音链接…'
+        uploadPercent.value = -1
+      } else if (progress.status === 'downloading') {
+        const name = form.title.trim() || '抖音视频'
+        uploadPhase.value = `正在下载：${name}.mp4`
+        if (progress.totalBytes && progress.totalBytes > 0) {
+          uploadPercent.value =
+            progress.percent ??
+            Math.min(99, Math.floor((progress.downloadedBytes / progress.totalBytes) * 100))
+        } else {
+          uploadPercent.value = -1
+        }
+      } else if (progress.status === 'finishing') {
+        uploadPhase.value = '正在保存到视频库…'
+        uploadPercent.value = 99
+      } else if (progress.status === 'done') {
+        stopDouyinPolling()
+        douyinJobId.value = null
+        busy.value = false
+        uploadPhase.value = ''
+        uploadPercent.value = 0
+        formVisible.value = false
+        setNotice('success', '已通过抖音链接保存视频')
+        trace('抖音下载完成', progress.video ? { id: progress.video.id, title: progress.video.title } : undefined)
+        await loadList()
+        return
+      } else if (progress.status === 'error') {
+        stopDouyinPolling()
+        douyinJobId.value = null
+        busy.value = false
+        uploadPhase.value = ''
+        uploadPercent.value = 0
+        const message = progress.message || '下载失败，请稍后重试'
+        traceError('抖音下载失败', new Error(message))
+        setDouyinError(message)
+        return
+      } else if (progress.status === 'canceled') {
+        stopDouyinPolling()
+        douyinJobId.value = null
+        busy.value = false
+        uploadPhase.value = ''
+        uploadPercent.value = 0
+        douyinHint.value = '已取消下载'
+        return
+      }
+      douyinPollTimer = window.setTimeout(() => {
+        void poll()
+      }, 450)
+    } catch (error) {
+      if (douyinJobId.value !== jobId) return
+      stopDouyinPolling()
+      douyinJobId.value = null
+      busy.value = false
+      uploadPhase.value = ''
+      uploadPercent.value = 0
+      traceError('获取抖音下载进度失败', error)
+      if (handleAuthError(error)) {
+        formVisible.value = false
+        return
+      }
+      setDouyinError(msg(error, '获取下载进度失败'))
+    }
+  }
+  void poll()
+}
+
+async function cancelDouyin(): Promise<void> {
+  const jobId = douyinJobId.value
+  stopDouyinPolling()
+  douyinJobId.value = null
+  busy.value = false
+  uploadPhase.value = ''
+  uploadPercent.value = 0
+  douyinError.value = ''
+  douyinHint.value = '已取消下载'
+  trace('取消抖音下载', { jobId })
+  if (token.value && jobId) {
+    try {
+      await videoApi.douyinCancel(token.value, jobId)
+      trace('抖音下载已取消', { jobId })
+    } catch (error) {
+      traceError('取消抖音下载失败', error)
+    }
+  }
+}
+
+function onFooterCancel(): void {
+  if (douyinJobId.value) {
+    void cancelDouyin()
+    return
+  }
+  if (busy.value) return
+  formVisible.value = false
+}
+
+async function submitDouyin(): Promise<void> {
+  if (douyinDebounceTimer !== undefined) {
+    window.clearTimeout(douyinDebounceTimer)
+    douyinDebounceTimer = undefined
+  }
+  const text = douyinText.value.trim()
+  if (!text) {
+    const message = '请粘贴抖音分享链接或分享文本'
+    traceError('抖音表单校验失败', new Error(message))
+    setDouyinError(message)
+    return
+  }
+  if (!extractDouyinLink(text)) {
+    const message = '未识别到抖音链接：请粘贴包含 v.douyin.com 或 douyin.com/video/... 的分享文本'
+    traceError('抖音表单校验失败', new Error(message))
+    setDouyinError(message)
+    return
+  }
+  busy.value = true
+  uploadPhase.value = '正在解析抖音链接…'
+  uploadPercent.value = -1
+  try {
+    if (!douyinInfo.value || douyinParsing.value) {
+      const ok = await resolveDouyin(true)
+      if (!ok) {
+        busy.value = false
+        uploadPhase.value = ''
+        uploadPercent.value = 0
+        return
+      }
+    }
+    const title = form.title.trim()
+    if (!title) {
+      busy.value = false
+      uploadPhase.value = ''
+      uploadPercent.value = 0
+      failValidation('请填写视频标题')
+      return
+    }
+    const input: VideoInput = {
+      title,
+      subjectId: Number(form.subjectId),
+      grade: Number(form.grade),
+      term: form.term,
+      sort: Number.isFinite(Number(form.sort)) ? Math.trunc(Number(form.sort)) : 0,
+      description: form.description.trim() || null
+    }
+    uploadPhase.value = '正在启动下载任务…'
+    const started = await videoApi.douyinStart(token.value, text, input)
+    douyinJobId.value = started.jobId
+    douyinError.value = ''
+    douyinHint.value = ''
+    trace('抖音下载任务已开始', { jobId: started.jobId, title })
+    uploadPhase.value = '正在解析并下载…'
+    startDouyinPolling(started.jobId)
+  } catch (error) {
+    busy.value = false
+    uploadPhase.value = ''
+    uploadPercent.value = 0
+    traceError('启动抖音下载失败', error)
+    if (handleAuthError(error)) {
+      formVisible.value = false
+      return
+    }
+    setDouyinError(msg(error, '启动下载失败'))
+  }
 }
 
 let pickSeq = 0
@@ -920,8 +1329,14 @@ async function submitForm(): Promise<void> {
     sort: form.sort,
     hasFile: Boolean(selectedFile.value),
     fileName: selectedFile.value?.name ?? '',
-    fileSize: selectedFile.value?.size ?? 0
+    fileSize: selectedFile.value?.size ?? 0,
+    douyinText: sourceMode.value === 'douyin' ? douyinText.value.slice(0, 120) : '',
+    douyinParsed: Boolean(douyinInfo.value)
   })
+  if (!editing.value && sourceMode.value === 'douyin') {
+    await submitDouyin()
+    return
+  }
   const title = form.title.trim()
   if (!title) {
     failValidation('请填写视频标题')
@@ -1033,6 +1448,9 @@ async function submitForm(): Promise<void> {
 
 function fileSubtitle(item: VideoAdminItem): string {
   const size = item.sizeBytes > 0 ? formatVideoSize(item.sizeBytes) : '0 MB'
+  if (item.origin === 'douyin') {
+    return `${size}${item.author ? ` · ${item.author}` : ''}`
+  }
   if (item.sourceType === 'path') {
     return `${item.externalPath || '未设置路径'} · ${size}`
   }
@@ -1140,6 +1558,15 @@ watch(
   }
 )
 
+watch(formVisible, (visible) => {
+  if (!visible) {
+    if (douyinDebounceTimer !== undefined) {
+      window.clearTimeout(douyinDebounceTimer)
+      douyinDebounceTimer = undefined
+    }
+  }
+})
+
 async function bootstrap(): Promise<void> {
   const saved = token.value
   if (!saved) {
@@ -1167,6 +1594,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopDouyinTimers()
   if (noticeTimer) window.clearTimeout(noticeTimer)
 })
 </script>
@@ -1661,11 +2089,17 @@ onBeforeUnmount(() => {
 }
 
 .ref-badge,
-.miss-badge {
+.miss-badge,
+.dy-badge {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 5px;
   white-space: nowrap;
+}
+
+.dy-badge {
+  background: #111827;
+  color: #fff;
 }
 
 .ref-badge {
@@ -1783,23 +2217,36 @@ onBeforeUnmount(() => {
 }
 
 .source-tabs {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   background: var(--bg-sunken);
   padding: 4px;
   border-radius: 10px;
   gap: 4px;
   margin-bottom: 14px;
+  box-sizing: border-box;
 }
 
 .source-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: none;
   background: transparent;
-  padding: 6px 16px;
+  padding: 6px 8px;
   border-radius: 8px;
   font-size: 13px;
   color: var(--ink-soft);
   cursor: pointer;
   min-height: 34px;
+  white-space: nowrap;
+}
+
+.source-tab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .source-tab.on {
@@ -1873,6 +2320,134 @@ onBeforeUnmount(() => {
 .format-note {
   color: var(--ink-soft);
   line-height: 1.6;
+}
+
+.douyin-panel {
+  margin-bottom: 2px;
+}
+
+.paste-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--bg-raised);
+}
+
+.paste-box:focus-within {
+  border-color: var(--accent);
+}
+
+.paste-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  min-height: 56px;
+  padding: 0;
+}
+
+.paste-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.paste-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.parse-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--bg-raised);
+  margin-bottom: 12px;
+}
+
+.dy-cover {
+  width: 150px;
+  flex: none;
+  aspect-ratio: 16 / 9;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ff8fb3, #ffd6e5 70%);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 16px;
+}
+
+.parse-row.parsing .dy-cover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised));
+  color: var(--accent);
+}
+
+.dy-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.dy-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.dy-meta-line {
+  margin-bottom: 3px;
+}
+
+.dy-sub {
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+.ok-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--success);
+  background: var(--success-soft);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.dy-error {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+}
+
+.dy-hint {
+  color: var(--ink-soft);
 }
 
 .form-grid {
@@ -2071,6 +2646,32 @@ onBeforeUnmount(() => {
 
   .form-body {
     max-height: calc(100dvh - 300px);
+  }
+
+  .source-tab {
+    font-size: 12px;
+    padding: 6px 4px;
+  }
+
+  .paste-input {
+    font-size: 13px;
+  }
+
+  .parse-row {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .dy-cover {
+    width: 96px;
+  }
+
+  .dy-title {
+    font-size: 13px;
+  }
+
+  .dy-sub {
+    font-size: 11.5px;
   }
 
   .dialog-actions .btn {

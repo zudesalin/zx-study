@@ -1,6 +1,7 @@
 export type VideoTerm = 'first' | 'second'
 export type VideoStatus = 'published' | 'draft'
 export type VideoSourceType = 'file' | 'path'
+export type VideoOrigin = 'local' | 'douyin'
 
 export const VIDEO_TERM_LABELS: Record<VideoTerm, string> = {
   first: '上册',
@@ -23,6 +24,8 @@ export interface VideoAdminItem {
   sort: number
   status: VideoStatus
   sourceType: VideoSourceType
+  origin: VideoOrigin
+  author: string | null
   missing: boolean
   description: string | null
   externalPath: string | null

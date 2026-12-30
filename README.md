@@ -199,8 +199,8 @@ npm run fpk:build
 
 - 学生端侧栏（手机为底部导航 + 抽屉）有「视频学习」入口，侧栏底部和首屏账号页底部有「🔒 家长管理」按钮；家长管理为独立路由 `#/admin/videos`，与学生账号分开。默认管理密码 `329216`，登录后可在家长端修改；连续输错 5 次锁定 1 分钟，管理令牌 30 分钟滑动过期。
 - 视频元数据与学习进度保存在用户库 `study-platform.db`（`video`、`video_progress`、`app_setting` 表），不写入 `bank.db`；视频文件默认存放在数据目录的 `videos/`：桌面端为 `%APPDATA%\正贤学习平台\videos`（Electron `userData`），Web/fpk 端为 `TRIM_PKGVAR/videos`，不随 fpk 打包，升级不覆盖。
-- 支持 MP4（H.264/AAC）与 WebM，单个文件默认上限 2GB（可用环境变量 `STUDY_VIDEO_MAX_MB` 调整），客户端与服务端都校验大小、扩展名与文件魔数。
-- 视频有三种来源：① 上传本地文件（复制进 `videos/`）；② 引用绝对路径（只保存路径，播放时按 Range 直接读取，桌面与 Web/fpk 都支持）；③ 目录自动收录（见下）。删除上传文件类型的视频会同时删除本地文件；删除引用或目录同步的视频只删除元数据与进度，不会删除外部原文件。
+- 支持 MP4（H.264/AAC）、MOV、M4V（iPhone 相册常见）与 WebM，单个文件默认上限 2GB（可用环境变量 `STUDY_VIDEO_MAX_MB` 调整），客户端与服务端都校验大小、扩展名与文件魔数。
+- 视频有四种来源：① 上传本地文件（复制进 `videos/`）；② 引用绝对路径（只保存路径，播放时按 Range 直接读取，桌面与 Web/fpk 都支持）；③ 目录自动收录（见下）；④ 粘贴抖音分享链接或分享文本（自动解析标题/作者/时长并下载无水印 MP4 到 `videos/`，支持 `v.douyin.com` 短链与 `douyin.com/video/...`，失败时在弹窗内给出中文原因；仅支持视频作品，图文会提示不支持）。删除上传文件或抖音下载类型的视频会同时删除本地文件；删除引用或目录同步的视频只删除元数据与进度，不会删除外部原文件。
 - **视频根目录约定与自动收录**：家长端「目录设置」可配置一个或多个视频根目录（绝对路径），按以下层级组织：
   ```text
   <根目录>/<年级>/<册次>/<学科>/<文件名>.mp4|webm
@@ -224,7 +224,8 @@ npm run fpk:build
 | `npm run lint` | ESLint 检查 |
 | `npm run format` | 使用 Prettier 格式化代码 |
 | `npm test` | 题库与词库健康检查 |
-| `npm run test:video` | 视频模块核心与 HTTP 集成测试（含上传、Range 播放、路径引用、目录扫描） |
+| `npm run test:video` | 视频模块核心、抖音链接测试与 HTTP 集成测试（含上传、MOV/M4V、Range 播放、路径引用、目录扫描） |
+| `npm run test:douyin` | 抖音链接/短链解析、分享页解析、mock 下载进度/取消/失败与入库测试 |
 | `npm run audio:build` | 重新生成英语词表发音库 |
 | `npm run asr:fetch` | 下载本地英语识别模型 |
 | `npm run rebuild` | 重建 better-sqlite3 原生模块 |

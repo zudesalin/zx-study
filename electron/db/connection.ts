@@ -157,11 +157,19 @@ function migratePracticePapers(bankFile: string, userFile: string): void {
 }
 
 function migrateUserColumns(target: Database.Database): void {
-  const columns = target.prepare('PRAGMA table_info(print_template)').all() as { name: string }[]
-  if (!columns.some((column) => column.name === 'user_id')) {
+  const printColumns = target.prepare('PRAGMA table_info(print_template)').all() as { name: string }[]
+  if (!printColumns.some((column) => column.name === 'user_id')) {
     target.exec('ALTER TABLE print_template ADD COLUMN user_id INTEGER')
   }
   target.exec('CREATE INDEX IF NOT EXISTS idx_print_template_user ON print_template(user_id)')
+
+  const videoColumns = target.prepare('PRAGMA table_info(video)').all() as { name: string }[]
+  if (!videoColumns.some((column) => column.name === 'origin')) {
+    target.exec("ALTER TABLE video ADD COLUMN origin TEXT NOT NULL DEFAULT 'local'")
+  }
+  if (!videoColumns.some((column) => column.name === 'author')) {
+    target.exec('ALTER TABLE video ADD COLUMN author TEXT')
+  }
 }
 
 export function initDb(): Database.Database {
