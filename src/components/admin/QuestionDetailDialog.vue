@@ -38,6 +38,16 @@
         </ul>
       </section>
 
+      <section v-if="question.type === 'sorting' && sortingOptions.length > 0" class="qd-block">
+        <h4>待排序选项</h4>
+        <ul class="qd-options">
+          <li v-for="(option, index) in sortingOptions" :key="index">
+            <span class="opt-key">{{ index + 1 }}</span>
+            <span class="opt-text"><LatexText :text="option" /></span>
+          </li>
+        </ul>
+      </section>
+
       <section v-if="question.type === 'matching' && matchPairs.length > 0" class="qd-block">
         <h4>配对</h4>
         <ul class="qd-pairs">
@@ -147,6 +157,12 @@ function isCorrectOption(index: number): boolean {
   }
   return false
 }
+
+const sortingOptions = computed<string[]>(() => {
+  const question = props.question
+  if (!question || question.type !== 'sorting' || !Array.isArray(question.options)) return []
+  return (question.options as unknown[]).map((item) => String(item))
+})
 
 const matchPairs = computed<Array<{ left: string; right: string }>>(() => {
   const question = props.question

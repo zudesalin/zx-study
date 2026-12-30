@@ -380,7 +380,9 @@ export const videoApi = {
   douyinProgress: (token: string, jobId: string) =>
     invoke<DouyinDownloadProgress>(IPC.videoAdminDouyinProgress, { token, jobId }),
   douyinCancel: (token: string, jobId: string) =>
-    invoke<{ canceled: boolean }>(IPC.videoAdminDouyinCancel, { token, jobId })
+    invoke<{ canceled: boolean }>(IPC.videoAdminDouyinCancel, { token, jobId }),
+  adminRelocate: (token: string, id: number, path: string) =>
+    invoke<VideoAdminItem>(IPC.videoAdminRelocate, { token, id, path })
 }
 
 /**

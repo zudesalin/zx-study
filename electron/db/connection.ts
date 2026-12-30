@@ -170,6 +170,19 @@ function migrateUserColumns(target: Database.Database): void {
   if (!videoColumns.some((column) => column.name === 'author')) {
     target.exec('ALTER TABLE video ADD COLUMN author TEXT')
   }
+  const originMigrated = target
+    .prepare("SELECT value FROM app_setting WHERE key = 'video_origin_reference_migrated_v1'")
+    .get() as { value: string } | undefined
+  if (!originMigrated) {
+    target.exec(
+      "UPDATE video SET origin = 'reference' WHERE source_type = 'path' AND (origin IS NULL OR origin = '' OR origin = 'local')"
+    )
+    target
+      .prepare(
+        "INSERT OR REPLACE INTO app_setting(key, value) VALUES ('video_origin_reference_migrated_v1', '1')"
+      )
+      .run()
+  }
 }
 
 export function initDb(): Database.Database {

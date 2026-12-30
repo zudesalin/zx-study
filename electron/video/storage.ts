@@ -81,10 +81,19 @@ export function ensureVideoDirs(): void {
   mkdirSync(getVideosTmpDir(), { recursive: true })
 }
 
-const FILE_NAME_PATTERN = /^[0-9a-f-]+\.(mp4|mov|m4v|webm)$/i
+export function isValidVideoFileName(fileName: string): boolean {
+  const text = String(fileName ?? '')
+  if (!text || text === '.' || text === '..' || text.startsWith('.')) return false
+  if (/[\\/<>:"|?*]/.test(text)) return false
+  for (const ch of text) {
+    const code = ch.charCodeAt(0)
+    if (code < 32 || code === 127) return false
+  }
+  return VIDEO_ACCEPT_EXTENSIONS.includes(getFileExtension(text))
+}
 
 export function videoFilePath(fileName: string): string {
-  if (!FILE_NAME_PATTERN.test(fileName)) {
+  if (!isValidVideoFileName(fileName)) {
     throw new Error('视频文件名不合法')
   }
   return join(getVideosDir(), fileName)

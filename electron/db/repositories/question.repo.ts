@@ -280,6 +280,13 @@ function prepareContent(input: NewQuestion): {
   }
 }
 
+export function findDuplicateQuestion(fingerprint: string): boolean {
+  const row = getDb()
+    .prepare(`SELECT q.id FROM (${EFFECTIVE_QUESTION_SQL}) q WHERE q.fingerprint = ? LIMIT 1`)
+    .get(fingerprint) as { id: number } | undefined
+  return Boolean(row)
+}
+
 function assertNoDuplicate(fingerprint: string, excludeId: number | null): void {
   const params: unknown[] = [fingerprint]
   let sql = `SELECT q.id FROM (${EFFECTIVE_QUESTION_SQL}) q WHERE q.fingerprint = ?`

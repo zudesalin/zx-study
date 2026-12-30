@@ -172,11 +172,13 @@
                         <div class="rowt-text">
                           <div class="row-title">
                             <span class="rowt-name" :title="item.title">{{ item.title }}</span>
-                            <span v-if="item.sourceType === 'path'" class="ref-badge">引用</span>
-                            <span v-if="item.origin === 'douyin'" class="dy-badge">抖音</span>
+                            <span class="src-badge" :class="sourceKind(item)">{{ sourceLabel(item) }}</span>
                             <span v-if="item.missing" class="miss-badge">文件缺失</span>
                           </div>
                           <div class="row-sub" :title="fileSubtitle(item)">{{ fileSubtitle(item) }}</div>
+                          <div class="row-path" :title="item.filePath || ''">
+                            {{ item.filePath || '（无文件路径）' }}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -211,11 +213,13 @@
                   <div class="rowt-text">
                     <div class="row-title">
                       <span class="rowt-name" :title="item.title">{{ item.title }}</span>
-                      <span v-if="item.sourceType === 'path'" class="ref-badge">引用</span>
-                      <span v-if="item.origin === 'douyin'" class="dy-badge">抖音</span>
+                      <span class="src-badge" :class="sourceKind(item)">{{ sourceLabel(item) }}</span>
                       <span v-if="item.missing" class="miss-badge">文件缺失</span>
                     </div>
                     <div class="row-sub">{{ fileSubtitle(item) }}</div>
+                    <div class="row-path" :title="item.filePath || ''">
+                      {{ item.filePath || '（无文件路径）' }}
+                    </div>
                   </div>
                 </div>
                 <div class="mcard-meta">
@@ -288,9 +292,31 @@
             引用 NAS 路径
           </button>
         </div>
-        <p v-if="editing && editing.sourceType === 'file'" class="hint">
-          已上传本地文件（{{ editing.originalName || '视频文件' }}），不支持切换为引用路径；如需更换请删除后重新上传。
-        </p>
+        <div v-if="editing" class="edit-path-box">
+          <div class="path-line">
+            <span class="path-label">当前文件路径</span>
+            <span class="src-badge" :class="sourceKind(editing)">{{ sourceLabel(editing) }}</span>
+            <span v-if="editing.missing" class="miss-badge">文件缺失</span>
+          </div>
+          <code class="path-code">{{ editing.filePath || '（无文件路径）' }}</code>
+          <label class="field path-field">
+            <span>{{ editing.sourceType === 'path' ? '修改引用路径（绝对路径）' : '移动/更改文件路径（绝对路径，包含文件名）' }}</span>
+            <input
+              v-model="relocatePath"
+              class="input"
+              type="text"
+              :placeholder="editing.filePath || '/vol1/1000/videos/课程.mp4'"
+            />
+          </label>
+          <p class="hint">
+            <template v-if="editing.sourceType === 'path'">
+              引用类型只更新记录中的路径，不移动 NAS 上的原文件；新路径必须已存在且为合法视频。
+            </template>
+            <template v-else>
+              保存时把库内视频文件移动到新路径（同盘重命名，跨盘复制后删除原文件），目标已存在时会拒绝覆盖；目标目录不存在会自动创建；学习进度与播放不受影响。fpk 写入 /vol1 等目录需在 fnOS「应用设置 → 可访问文件」中授权。
+            </template>
+          </p>
+        </div>
 
         <div v-if="sourceMode === 'file' && !editing" class="field">
           <span>视频文件</span>
@@ -332,7 +358,7 @@
           <p v-if="fileError" class="form-error" role="alert">{{ fileError }}</p>
         </div>
 
-        <label v-if="sourceMode === 'path'" class="field">
+        <label v-if="sourceMode === 'path' && !editing" class="field">
           <span>视频文件绝对路径</span>
           <input
             v-model="form.path"
@@ -840,6 +866,7 @@ const formVisible = ref(false)
 const formBodyRef = ref<HTMLDivElement | null>(null)
 const editing = ref<VideoAdminItem | null>(null)
 const sourceMode = ref<SourceMode>('file')
+const relocatePath = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const fileError = ref('')
@@ -905,6 +932,7 @@ function resetFormState(): void {
   douyinHint.value = ''
   douyinJobId.value = null
   lastAutoTitle = ''
+  relocatePath.value = ''
 }
 
 function openUpload(): void {
@@ -932,6 +960,7 @@ function openEdit(item: VideoAdminItem): void {
   form.sort = item.sort
   form.description = item.description ?? ''
   form.path = item.externalPath ?? ''
+  relocatePath.value = item.filePath ?? ''
   formVisible.value = true
 }
 
@@ -1362,13 +1391,22 @@ async function submitForm(): Promise<void> {
   let createdId: number | null = null
   try {
     if (editing.value) {
-      if (sourceMode.value === 'path' && form.path.trim() !== (editing.value.externalPath ?? '')) {
-        uploadPhase.value = '正在校验引用路径…'
-        await videoApi.adminReference(token.value, editing.value.id, form.path.trim())
+      const targetPath = relocatePath.value.trim()
+      const currentPath = editing.value.filePath || ''
+      let moved = false
+      if (targetPath && targetPath !== currentPath) {
+        uploadPhase.value = '正在移动/更新文件路径…'
+        await videoApi.adminRelocate(token.value, editing.value.id, targetPath)
+        moved = true
+        trace('视频文件路径已更新', {
+          id: editing.value.id,
+          from: currentPath,
+          to: targetPath
+        })
       }
       await videoApi.adminUpdate(token.value, editing.value.id, input)
       formVisible.value = false
-      setNotice('success', '已保存修改')
+      setNotice('success', moved ? '已保存修改并更新文件路径' : '已保存修改')
       await loadList()
       return
     }
@@ -1446,13 +1484,32 @@ async function submitForm(): Promise<void> {
   }
 }
 
+type VideoSourceKind = 'upload' | 'douyin' | 'reference' | 'scan'
+
+function sourceKind(item: VideoAdminItem): VideoSourceKind {
+  if (item.origin === 'douyin') return 'douyin'
+  if (item.origin === 'scan') return 'scan'
+  if (item.origin === 'reference' || item.sourceType === 'path') return 'reference'
+  return 'upload'
+}
+
+function sourceLabel(item: VideoAdminItem): string {
+  const labels: Record<VideoSourceKind, string> = {
+    upload: '上传',
+    douyin: '抖音',
+    reference: '引用',
+    scan: '目录'
+  }
+  return labels[sourceKind(item)]
+}
+
 function fileSubtitle(item: VideoAdminItem): string {
   const size = item.sizeBytes > 0 ? formatVideoSize(item.sizeBytes) : '0 MB'
   if (item.origin === 'douyin') {
     return `${size}${item.author ? ` · ${item.author}` : ''}`
   }
   if (item.sourceType === 'path') {
-    return `${item.externalPath || '未设置路径'} · ${size}`
+    return `${item.originalName || '引用文件'} · ${size}`
   }
   return `${item.originalName || '未上传文件'} · ${size}`
 }
@@ -2088,23 +2145,87 @@ onBeforeUnmount(() => {
   max-width: 340px;
 }
 
-.ref-badge,
-.miss-badge,
-.dy-badge {
+.src-badge,
+.miss-badge {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 5px;
   white-space: nowrap;
+  flex: none;
 }
 
-.dy-badge {
+.src-badge.upload {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.src-badge.douyin {
   background: #111827;
   color: #fff;
 }
 
-.ref-badge {
+.src-badge.reference {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.src-badge.scan {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.row-path {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-faint);
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.edit-path-box {
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.path-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+
+.path-label {
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.path-code {
+  display: block;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: break-all;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.path-field {
+  margin-bottom: 6px;
+}
+
+.edit-path-box .hint {
+  margin: 0;
+  line-height: 1.6;
 }
 
 .miss-badge {

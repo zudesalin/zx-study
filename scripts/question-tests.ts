@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -32,7 +33,11 @@ import {
   isCustomQuestionId,
   isUserQuestionId
 } from '../shared/constants'
-import { commitImportSource } from '../electron/db/import'
+import {
+  commitImportSource,
+  extractDocxText,
+  parseImportSource
+} from '../electron/db/import'
 import { createPracticeSession, getPracticeSession } from '../electron/db/repositories/practice.repo'
 import { pageWrongBook, wrongSummary } from '../electron/db/repositories/wrong.repo'
 import { markWrong, upsertAnswer } from '../electron/db/repositories/session.shared'
@@ -838,6 +843,257 @@ test('批量导入答案解析写入用户题，缺答案报错，重复跳过',
   const pinyinPage = pageQuestions({ keyword: pinyinStem, origin: 'user' })
   assert.equal(pinyinPage.total, 1)
   assert.equal(pinyinPage.items[0].type, 'pinyin_word')
+})
+
+// ───────────────────────── 升级保留 ─────────────────────────
+
+function makeDocxParagraphs(paragraphs: string[]): Buffer {
+  const escapeXml = (value: string): string =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const xml =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+    paragraphs
+      .map((text) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`)
+      .join('') +
+    '</w:body></w:document>'
+  const data = Buffer.from(xml, 'utf8')
+  const compressed = deflateRawSync(data)
+  const name = Buffer.from('word/document.xml', 'utf8')
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt16LE(8, 8)
+  local.writeUInt32LE(compressed.length, 18)
+  local.writeUInt32LE(data.length, 22)
+  local.writeUInt16LE(name.length, 26)
+  const localPart = Buffer.concat([local, name, compressed])
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50, 0)
+  central.writeUInt16LE(20, 4)
+  central.writeUInt16LE(20, 6)
+  central.writeUInt16LE(8, 10)
+  central.writeUInt32LE(compressed.length, 20)
+  central.writeUInt32LE(data.length, 24)
+  central.writeUInt16LE(name.length, 28)
+  central.writeUInt32LE(0, 42)
+  const centralPart = Buffer.concat([central, name])
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(1, 8)
+  eocd.writeUInt16LE(1, 10)
+  eocd.writeUInt32LE(centralPart.length, 12)
+  eocd.writeUInt32LE(localPart.length, 16)
+  return Buffer.concat([localPart, centralPart, eocd])
+}
+
+test('粘贴文本导入：按题号切分、预览统计错误行、要求答案与解析并入库用户题', () => {
+  const stamp = `${Date.now()}_${++seq}`
+  const text = `1. 【文本导入${stamp}】下面哪个数最大？
+A. 12
+B. 15
+C. 9
+D. 20
+答案：D
+解析：20 大于 15、12、9。
+年级：二年级
+学科：数学
+题型：单选
+难度：简单
+
+2. 【文本导入${stamp}】3 + 5 = ?
+答案：8
+解析：3 加 5 等于 8。
+年级：一年级
+学科：数学
+题型：填空
+
+3. 【文本导入${stamp}】一年有 12 个月。
+答案：正确
+解析：一年有 12 个月。
+年级：三年级
+学科：数学
+题型：判断
+
+4. 【文本导入${stamp}】缺少解析的题目
+A. 甲
+B. 乙
+答案：A
+年级：二年级
+学科：数学
+题型：单选`
+
+  const preview = parseImportSource(text, '粘贴文本.txt')
+  assert.equal(preview.format, 'text')
+  assert.equal(preview.total, 4)
+  assert.equal(preview.valid, 3)
+  assert.equal(preview.invalid, 1)
+  assert.ok(preview.errors?.some((item) => item.includes('缺少解析')))
+
+  const result = commitImportSource(text, '粘贴文本.txt')
+  assert.equal(result.inserted, 3)
+  assert.ok(result.errors.some((item) => item.includes('缺少解析')))
+  const singlePage = pageQuestions({ keyword: `【文本导入${stamp}】下面哪个数最大`, origin: 'user' })
+  assert.equal(singlePage.total, 1)
+  assert.equal(singlePage.items[0].type, 'single')
+  assert.deepEqual(singlePage.items[0].answer, 3)
+  assert.equal(singlePage.items[0].grade, 2)
+  assert.equal(singlePage.items[0].difficulty, 1)
+  assert.match(singlePage.items[0].solution ?? '', /20 大于/)
+  const judgePage = pageQuestions({ keyword: `【文本导入${stamp}】一年有 12 个月`, origin: 'user' })
+  assert.equal(judgePage.items[0].type, 'judge')
+  assert.equal(judgePage.items[0].answer, 0)
+  const fillPage = pageQuestions({ keyword: `【文本导入${stamp}】3 + 5 = ?`, origin: 'user' })
+  assert.equal(fillPage.items[0].type, 'fill')
+  assert.deepEqual(fillPage.items[0].answer, ['8'])
+})
+
+test('空行切分文本、CSV 独立选项列与全部 10 种题型 JSON 导入', () => {
+  const stamp = `${Date.now()}_${++seq}`
+  const blankSeparated = `【空行${stamp}】1 加 1 等于几？
+答案：2
+解析：1+1=2。
+年级：1
+学科：数学
+题型：填空
+
+【空行${stamp}】判断：太阳从西边升起。
+答案：错误
+解析：太阳从东边升起。
+年级：一年级
+学科：数学
+题型：判断`
+  const blankPreview = parseImportSource(blankSeparated, 'blank.txt')
+  assert.equal(blankPreview.total, 2)
+  assert.equal(blankPreview.valid, 2)
+  const blankResult = commitImportSource(blankSeparated, 'blank.txt')
+  assert.equal(blankResult.inserted, 2)
+
+  const csv = [
+    '学科,年级,题型,题干,选项A,选项B,选项C,选项D,答案,解析,难度',
+    `数学,3,多选,【CSV多选${stamp}】哪些是偶数？,2,3,4,5,"A,C",偶数能被2整除,2`
+  ].join('\n')
+  const csvPreview = parseImportSource(csv, 'options.csv')
+  assert.equal(csvPreview.valid, 1)
+  const csvResult = commitImportSource(csv, 'options.csv')
+  assert.equal(csvResult.inserted, 1)
+  const csvPage = pageQuestions({ keyword: `【CSV多选${stamp}】`, origin: 'user' })
+  assert.equal(csvPage.items[0].type, 'multiple')
+  assert.deepEqual(csvPage.items[0].answer, [0, 2])
+
+  const jsonRows = [
+    {
+      subject: '语文',
+      grade: 2,
+      type: '单选',
+      stem: `【JSON单选${stamp}】选择正确读音`,
+      options: ['花朵', '花蕊'],
+      answer: 'A',
+      solution: '解析单选'
+    },
+    {
+      subject: '语文',
+      grade: 2,
+      type: '判断',
+      stem: `【JSON判断${stamp}】判断句子`,
+      answer: '错误',
+      solution: '解析判断'
+    },
+    {
+      subject: '语文',
+      grade: 2,
+      type: '填空',
+      stem: `【JSON填空${stamp}】___ 的天空`,
+      answer: '蓝蓝|湛蓝',
+      solution: '解析填空'
+    },
+    {
+      subject: '语文',
+      grade: 2,
+      type: '完形填空',
+      stem: `【JSON完形${stamp}】春天___{1}了，___{2}绿了。`,
+      answer: '来|草',
+      solution: '解析完形'
+    },
+    {
+      subject: '数学',
+      grade: 3,
+      type: '连线',
+      stem: `【JSON连线${stamp}】连线`,
+      options: { left: ['苹果', '香蕉'], right: ['红色', '黄色'] },
+      answer: { '0': '红色', '1': '黄色' },
+      solution: '解析连线'
+    },
+    {
+      subject: '数学',
+      grade: 3,
+      type: '排序',
+      stem: `【JSON排序${stamp}】按从小到大排序`,
+      options: ['3', '1', '2'],
+      answer: ['1', '2', '3'],
+      solution: '解析排序'
+    },
+    {
+      subject: '数学',
+      grade: 3,
+      type: '计算',
+      stem: `【JSON计算${stamp}】6 × 7 = ?`,
+      answer: '42',
+      solution: '解析计算'
+    },
+    {
+      subject: '语文',
+      grade: 1,
+      type: '看拼音写词语',
+      stem: `【JSON拼音${stamp}】看拼音写词语`,
+      options: { words: [{ pinyin: ['chūn', 'tiān'], chars: ['春', '天'] }] },
+      answer: '春天',
+      solution: '解析拼音'
+    },
+    {
+      subject: '语文',
+      grade: 4,
+      type: '简答',
+      stem: `【JSON简答${stamp}】说说你的感受`,
+      answer: { reference: '写出真实感受', keywords: ['感受', '真实'] },
+      solution: '解析简答'
+    }
+  ]
+  const jsonPreview = parseImportSource(JSON.stringify(jsonRows), 'all-types.json')
+  assert.equal(jsonPreview.valid, jsonRows.length)
+  const jsonResult = commitImportSource(JSON.stringify(jsonRows), 'all-types.json')
+  assert.equal(jsonResult.inserted, jsonRows.length)
+  const calc = pageQuestions({ keyword: `【JSON计算${stamp}】`, origin: 'user' })
+  assert.equal(calc.items[0].type, 'calculation')
+  assert.equal(calc.items[0].answer, 42)
+})
+
+test('Word(.docx) 导入：解析文档正文文本并入库；损坏文件给出中文错误', () => {
+  const stamp = `${Date.now()}_${++seq}`
+  const lines = [
+    `1. 【DOCX${stamp}】下面哪个是水果？`,
+    'A. 苹果',
+    'B. 桌子',
+    'C. 铅笔',
+    'D. 书本',
+    '答案：A',
+    '解析：苹果是水果。',
+    '年级：一年级',
+    '学科：数学',
+    '题型：单选'
+  ]
+  const docx = makeDocxParagraphs(lines)
+  assert.match(extractDocxText(docx), /下面哪个是水果/)
+  const base64 = docx.toString('base64')
+  const preview = parseImportSource(base64, 'questions.docx')
+  assert.equal(preview.format, 'docx')
+  assert.equal(preview.valid, 1)
+  const result = commitImportSource(base64, 'questions.docx')
+  assert.equal(result.inserted, 1)
+  const imported = pageQuestions({ keyword: `【DOCX${stamp}】`, origin: 'user' })
+  assert.equal(imported.total, 1)
+  assert.deepEqual(imported.items[0].answer, 0)
+  assert.throws(() => parseImportSource(Buffer.from('not a docx').toString('base64'), 'bad.docx'), /Word|docx/)
 })
 
 // ───────────────────────── 升级保留 ─────────────────────────

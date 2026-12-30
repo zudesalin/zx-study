@@ -18,15 +18,18 @@ import {
   validateVideoFileHeader
 } from '../electron/video/storage'
 import {
+  createScannedVideo,
   createVideo,
   deleteVideo,
   getStudentVideo,
+  getVideo,
   listAdminVideos,
   listStudentVideos,
   resetVideoProgress,
   saveVideoProgress,
   setVideoFile,
   setVideoDuration,
+  setVideoPath,
   setVideoStatus,
   updateVideo
 } from '../electron/db/repositories/video.repo'
@@ -49,6 +52,7 @@ import {
   scanVideoRootDirs
 } from '../electron/video/sync'
 import { resetPlayTokensForTests, issuePlayToken, verifyPlayToken } from '../electron/video/play-token'
+import { relocateVideoPath } from '../electron/video/relocate'
 import { resolveApiPath, resolvePlaybackSrc } from '../src/utils/api-url'
 import {
   describePlaybackError,
@@ -804,6 +808,148 @@ test('播放失败诊断按 MediaError/networkState/探测结果给出准确提�
 
   const noSource = describePlaybackError({ code: null, networkState: 3 })
   assert.match(noSource, /NETWORK_NO_SOURCE/)
+})
+
+test('视频文件路径显示、库内移动改名与外移为引用路径，进度保持不变', () => {
+  cleanDb()
+  makeUser(1)
+  const v = makeVideo()
+  const tmpDir = join(getVideosDir(), '.tmp')
+  mkdirSync(tmpDir, { recursive: true })
+  const tempPath = join(tmpDir, 'relocate-test.part')
+  writeFileSync(tempPath, Buffer.concat([mp4Header(), Buffer.from('relocate-payload')]))
+  commitImportedVideo(v.id, {
+    tempPath,
+    originalName: '原始课程.mp4',
+    sizeBytes: readFileSync(tempPath).length,
+    header: mp4Header()
+  })
+  setVideoDuration(v.id, 30)
+  saveVideoProgress({ userId: 1, videoId: v.id, positionSec: 12, durationSec: 30 })
+
+  const before = getVideo(v.id)!
+  assert.equal(before.sourceType, 'file')
+  assert.equal(before.origin, 'local')
+  assert.equal(before.filePath, join(getVideosDir(), before.fileName!))
+  assert.equal(existsSync(before.filePath!), true)
+
+  // 同一视频库目录内改名为新文件名（保留随机文件名或按新文件名）
+  const renamedPath = join(getVideosDir(), '数学复习课.mp4')
+  const renamed = relocateVideoPath(v.id, renamedPath)
+  assert.equal(renamed.sourceType, 'file')
+  assert.equal(renamed.fileName, '数学复习课.mp4')
+  assert.equal(renamed.filePath, renamedPath)
+  assert.equal(renamed.origin, 'local')
+  assert.equal(existsSync(renamedPath), true)
+  assert.equal(existsSync(before.filePath!), false)
+  const studentAfterRename = getStudentVideo(1, v.id)
+  assert.equal(studentAfterRename?.positionSec, 12)
+  assert.equal(renamed.durationSec, 30)
+
+  // 移到视频库外的目录（自动创建不存在的父目录），转为 external_path 引用但保留来源与进度
+  const externalDir = mkdtempSync(join(tmpdir(), 'zx-video-relocate-'))
+  try {
+    const externalTarget = join(externalDir, '新目录', '数学复习课.mp4')
+    const movedOut = relocateVideoPath(v.id, externalTarget)
+    assert.equal(movedOut.sourceType, 'path')
+    assert.equal(movedOut.fileName, null)
+    assert.equal(movedOut.externalPath, externalTarget)
+    assert.equal(movedOut.filePath, externalTarget)
+    assert.equal(movedOut.origin, 'local')
+    assert.equal(existsSync(externalTarget), true)
+    assert.equal(existsSync(renamedPath), false)
+    const studentAfterMove = getStudentVideo(1, v.id)
+    assert.equal(studentAfterMove?.positionSec, 12)
+    assert.equal(getVideo(v.id)?.durationSec, 30)
+    const resolved = resolveVideoSource({
+      sourceType: 'path',
+      fileName: null,
+      externalPath: externalTarget,
+      mimeType: movedOut.mimeType
+    })
+    assert.equal(resolved.filePath, externalTarget)
+  } finally {
+    rmSync(externalDir, { recursive: true, force: true })
+  }
+})
+
+test('引用视频修改外部路径保留进度，并校验绝对路径/存在/重复/覆盖/格式/权限提示', () => {
+  cleanDb()
+  makeUser(1)
+  const dir = mkdtempSync(join(tmpdir(), 'zx-video-relocate-ref-'))
+  try {
+    const fileA = join(dir, '旧路径.mp4')
+    const fileB = join(dir, '新路径.mp4')
+    const payload = Buffer.concat([mp4Header(), Buffer.from('payload-data')])
+    writeFileSync(fileA, payload)
+    writeFileSync(fileB, payload)
+    const v = makeVideo()
+    setVideoPath(v.id, {
+      externalPath: fileA,
+      originalName: '旧路径.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: payload.length
+    })
+    setVideoDuration(v.id, 25)
+    saveVideoProgress({ userId: 1, videoId: v.id, positionSec: 9, durationSec: 25 })
+    const changed = relocateVideoPath(v.id, fileB)
+    assert.equal(changed.sourceType, 'path')
+    assert.equal(changed.externalPath, fileB)
+    assert.equal(changed.filePath, fileB)
+    assert.equal(changed.origin, 'reference')
+    assert.equal(existsSync(fileA), true)
+    assert.equal(getVideo(v.id)?.durationSec, 25)
+    assert.equal(getStudentVideo(1, v.id)?.positionSec, 9)
+
+    assert.throws(() => relocateVideoPath(v.id, 'relative/a.mp4'), /绝对路径/)
+    assert.throws(() => relocateVideoPath(v.id, join(dir, '不存在.mp4')), /不存在/)
+    writeFileSync(join(dir, 'note.txt'), 'hello')
+    assert.throws(() => relocateVideoPath(v.id, join(dir, 'note.txt')), /仅支持 MP4/)
+
+    const v2 = makeVideo({ title: '另一个引用视频' })
+    setVideoPath(v2.id, {
+      externalPath: fileA,
+      originalName: '旧路径.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: payload.length
+    })
+    assert.throws(() => relocateVideoPath(v2.id, fileB), /已被视频/)
+
+    // 库内文件移动失败分支
+    const v3 = makeVideo({ title: '库内文件' })
+    const tmpDir = join(getVideosDir(), '.tmp')
+    mkdirSync(tmpDir, { recursive: true })
+    const tempPath = join(tmpDir, 'relocate-error.part')
+    writeFileSync(tempPath, payload)
+    commitImportedVideo(v3.id, {
+      tempPath,
+      originalName: '库内文件.mp4',
+      sizeBytes: payload.length,
+      header: mp4Header()
+    })
+    assert.throws(() => relocateVideoPath(v3.id, 'relative.mp4'), /绝对路径/)
+    assert.throws(() => relocateVideoPath(v3.id, fileA), /目标文件已存在/)
+    assert.throws(() => relocateVideoPath(v3.id, join(dir, 'bad.txt')), /仅支持 MP4/)
+    writeFileSync(join(dir, 'not-a-dir'), 'x')
+    assert.throws(() => relocateVideoPath(v3.id, join(dir, 'not-a-dir', 'x.mp4')), /父级不是文件夹/)
+    assert.throws(() => relocateVideoPath(99999, fileA), /视频不存在/)
+
+    const scanned = createScannedVideo({
+      title: '扫描视频',
+      subjectId: 2,
+      grade: 3,
+      term: 'first',
+      sort: 1,
+      externalPath: fileA,
+      originalName: '旧路径.mp4',
+      mimeType: 'video/mp4',
+      sizeBytes: payload.length
+    })
+    assert.equal(scanned.origin, 'scan')
+    assert.equal(scanned.filePath, fileA)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 async function main(): Promise<void> {

@@ -1,7 +1,7 @@
 export type VideoTerm = 'first' | 'second'
 export type VideoStatus = 'published' | 'draft'
 export type VideoSourceType = 'file' | 'path'
-export type VideoOrigin = 'local' | 'douyin'
+export type VideoOrigin = 'local' | 'douyin' | 'reference' | 'scan'
 
 export const VIDEO_TERM_LABELS: Record<VideoTerm, string> = {
   first: '上册',
@@ -26,6 +26,8 @@ export interface VideoAdminItem {
   sourceType: VideoSourceType
   origin: VideoOrigin
   author: string | null
+  /** 实际文件路径：本地/抖音为视频库绝对路径，引用/目录为 external_path；缺失时仍尽量显示原路径 */
+  filePath: string | null
   missing: boolean
   description: string | null
   externalPath: string | null

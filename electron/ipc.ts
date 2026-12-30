@@ -119,6 +119,7 @@ import {
   resolveDouyinVideo,
   startDouyinJob
 } from './video/douyin'
+import { relocateVideoPath } from './video/relocate'
 import type { IpcResponse, NewQuestion, PracticeConfig, QuizAnswerInput } from '../shared/types'
 import {
   answerSchema,
@@ -165,7 +166,8 @@ import {
   videoAdminDouyinResolveSchema,
   videoAdminDouyinStartSchema,
   videoAdminDouyinProgressSchema,
-  videoAdminDouyinCancelSchema
+  videoAdminDouyinCancelSchema,
+  videoAdminRelocateSchema
 } from '../shared/validators'
 import { ValidationError } from './errors'
 
@@ -819,5 +821,11 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
     const input = validate(videoAdminDouyinCancelSchema, payload)
     requireAdminToken(input.token)
     return cancelDouyinJob(input.jobId)
+  })
+
+  handle(IPC.videoAdminRelocate, (payload) => {
+    const input = validate(videoAdminRelocateSchema, payload)
+    requireAdminToken(input.token)
+    return relocateVideoPath(input.id, input.path)
   })
 }

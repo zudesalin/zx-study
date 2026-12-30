@@ -493,3 +493,9 @@ export const videoAdminDouyinProgressSchema = z.object({
 })
 
 export const videoAdminDouyinCancelSchema = videoAdminDouyinProgressSchema
+
+export const videoAdminRelocateSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  path: z.string().trim().min(1, '请填写新的文件路径').max(1000, '路径过长')
+})

@@ -327,9 +327,14 @@ export interface TrendPoint {
 
 export interface ImportPreview {
   kind: 'questions'
+  format?: 'csv' | 'json' | 'text' | 'docx'
   total: number
+  valid?: number
+  invalid?: number
+  skipped?: number
   preview: Record<string, unknown>[]
   columns: string[]
+  errors?: string[]
 }
 
 export interface ImportResult {

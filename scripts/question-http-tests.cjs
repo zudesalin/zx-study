@@ -502,6 +502,55 @@ test('批量导入：令牌校验、预览、缺答案报错、重复跳过、�
   assert.equal(imported.data.items[0].solution, '导入解析')
 })
 
+test('粘贴文本导入 HTTP：预览统计错误行，确认后写入用户题并校验解析必填', async () => {
+  const stamp = `${Date.now()}_${++seq}`
+  const text = `1. 【HTTP文本${stamp}】下面哪个数最大？
+A. 12
+B. 15
+C. 9
+D. 20
+答案：D
+解析：20 最大。
+年级：二年级
+学科：数学
+题型：单选
+
+2. 【HTTP文本${stamp}】缺解析题
+A. 甲
+B. 乙
+答案：A
+年级：二年级
+学科：数学
+题型：单选`
+  const preview = await invoke('import:preview', {
+    token: context.token,
+    raw: text,
+    fileName: 'paste.txt'
+  })
+  assert.equal(preview.code, 200)
+  assert.equal(preview.data.total, 2)
+  assert.equal(preview.data.valid, 1)
+  assert.equal(preview.data.invalid, 1)
+  assert.ok(preview.data.errors.some((item) => item.includes('缺少解析')))
+
+  const result = await invoke('import:commit', {
+    token: context.token,
+    raw: text,
+    fileName: 'paste.txt'
+  })
+  assert.equal(result.code, 200)
+  assert.equal(result.data.inserted, 1)
+  assert.ok(result.data.errors.some((item) => item.includes('缺少解析')))
+  const imported = await invoke('question:admin-page', {
+    token: context.token,
+    filter: { keyword: `【HTTP文本${stamp}】下面哪个数最大`, origin: 'user' }
+  })
+  assert.equal(imported.data.total, 1)
+  assert.equal(imported.data.items[0].answer, 3)
+  assert.equal(imported.data.items[0].grade, 2)
+  assert.equal(imported.data.items[0].solution, '20 最大。')
+})
+
 test('退出登录后旧令牌失效，重新登录继续可用', async () => {
   const logout = await invoke('video:admin-logout', { token: context.token })
   assert.equal(logout.code, 200)

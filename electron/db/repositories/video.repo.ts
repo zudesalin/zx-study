@@ -1,5 +1,6 @@
 import { getDb } from '../connection'
 import { ValidationError } from '../../errors'
+import { videoFilePath } from '../../video/storage'
 import type {
   VideoAdminItem,
   VideoAdminListFilter,
@@ -56,6 +57,20 @@ const VIDEO_SELECT = `
 function mapAdmin(row: VideoRow): VideoRecord {
   const hasFile =
     row.source_type === 'path' ? Boolean(row.external_path) : Boolean(row.file_name)
+  const origin: VideoOrigin =
+    row.origin === 'douyin' || row.origin === 'reference' || row.origin === 'scan'
+      ? row.origin
+      : 'local'
+  let filePath: string | null = null
+  if (row.source_type === 'path') {
+    filePath = row.external_path || null
+  } else if (row.file_name) {
+    try {
+      filePath = videoFilePath(row.file_name)
+    } catch {
+      filePath = null
+    }
+  }
   return {
     id: row.id,
     title: row.title,
@@ -66,8 +81,9 @@ function mapAdmin(row: VideoRow): VideoRecord {
     sort: row.sort,
     status: row.status,
     sourceType: row.source_type,
-    origin: row.origin === 'douyin' ? 'douyin' : 'local',
+    origin,
     author: row.author,
+    filePath,
     missing: Boolean(row.missing),
     description: row.description,
     externalPath: row.external_path,
@@ -215,13 +231,49 @@ export function setVideoPath(
   const run = db.transaction(() => {
     db.prepare(
       `UPDATE video SET source_type = 'path', file_name = NULL, external_path = ?, missing = 0,
-         original_name = ?, mime_type = ?, size_bytes = ?, duration_sec = NULL,
+         original_name = ?, mime_type = ?, size_bytes = ?, duration_sec = NULL, origin = 'reference',
          updated_at = datetime('now','localtime')
        WHERE id = ?`
     ).run(file.externalPath, file.originalName, file.mimeType, file.sizeBytes, id)
     db.prepare('DELETE FROM video_progress WHERE video_id = ?').run(id)
   })
   run()
+  return getVideo(id)!
+}
+
+export interface VideoLocationUpdate {
+  sourceType: VideoSourceType
+  fileName: string | null
+  externalPath: string | null
+  originalName: string
+  mimeType: string
+  sizeBytes: number
+  origin?: VideoOrigin
+}
+
+/**
+ * 移动/更改视频文件位置后更新记录：不重置时长与学习进度，播放进度保持不变。
+ */
+export function updateVideoLocation(id: number, location: VideoLocationUpdate): VideoRecord {
+  const current = getVideo(id)
+  if (!current) throw new ValidationError('视频不存在')
+  getDb()
+    .prepare(
+      `UPDATE video SET source_type = ?, file_name = ?, external_path = ?, missing = 0,
+         original_name = ?, mime_type = ?, size_bytes = ?, origin = COALESCE(?, origin),
+         updated_at = datetime('now','localtime')
+       WHERE id = ?`
+    )
+    .run(
+      location.sourceType,
+      location.fileName,
+      location.externalPath,
+      location.originalName,
+      location.mimeType,
+      location.sizeBytes,
+      location.origin ?? null,
+      id
+    )
   return getVideo(id)!
 }
 
@@ -425,9 +477,9 @@ export interface ScannedVideoInput {
 export function createScannedVideo(input: ScannedVideoInput): VideoRecord {
   const result = getDb()
     .prepare(
-      `INSERT INTO video(title, subject_id, grade, term, sort, status, source_type,
+      `INSERT INTO video(title, subject_id, grade, term, sort, status, source_type, origin,
          external_path, original_name, mime_type, size_bytes, missing)
-       VALUES (?, ?, ?, ?, ?, 'published', 'path', ?, ?, ?, ?, 0)`
+       VALUES (?, ?, ?, ?, ?, 'published', 'path', 'scan', ?, ?, ?, ?, 0)`
     )
     .run(
       input.title,
@@ -450,7 +502,7 @@ export function updateScannedVideo(id: number, input: ScannedVideoInput): VideoR
     .prepare(
       `UPDATE video SET title = ?, subject_id = ?, grade = ?, term = ?, sort = ?,
          source_type = 'path', file_name = NULL, external_path = ?, original_name = ?,
-         mime_type = ?, size_bytes = ?, missing = 0,
+         mime_type = ?, size_bytes = ?, missing = 0, origin = 'scan',
          updated_at = datetime('now','localtime')
        WHERE id = ?`
     )

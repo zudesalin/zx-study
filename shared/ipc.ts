@@ -124,7 +124,8 @@ export const IPC = {
   videoAdminDouyinResolve: 'video:admin-douyin-resolve',
   videoAdminDouyinStart: 'video:admin-douyin-start',
   videoAdminDouyinProgress: 'video:admin-douyin-progress',
-  videoAdminDouyinCancel: 'video:admin-douyin-cancel'
+  videoAdminDouyinCancel: 'video:admin-douyin-cancel',
+  videoAdminRelocate: 'video:admin-relocate'
 } as const
 
 export const IPC_CHANNELS = Object.values(IPC) as string[]

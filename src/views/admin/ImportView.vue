@@ -77,9 +77,14 @@
               <ul class="field-list">
                 <li v-for="field in t.admin.importFields" :key="field">{{ field }}</li>
               </ul>
+              <p class="muted small">导入必须包含答案与解析（缺少答案或解析的条目会列入错误、不会入库）；支持单选/多选/判断/填空/完形/连线/排序/计算/看拼音写词语/简答。</p>
               <button type="button" class="btn primary full" @click="downloadTemplate">
                 <i class="pi pi-download" />
                 <span>{{ t.admin.templateDownload }}</span>
+              </button>
+              <button type="button" class="btn full template-btn" @click="downloadJsonExample">
+                <i class="pi pi-download" />
+                <span>下载 JSON 示例（含多种题型）</span>
               </button>
             </section>
 
@@ -121,35 +126,83 @@
               </template>
 
               <template v-else>
-                <div class="spread">
-                  <h2 class="section-title">{{ t.admin.chooseFile }}</h2>
-                  <span v-if="fileName" class="muted small file-name">{{ fileName }}</span>
-                </div>
-
-                <div
-                  class="drop-zone"
-                  :class="{ dragging }"
-                  @click="openPicker"
-                  @dragover.prevent="onDragOver"
-                  @dragleave.prevent="onDragLeave"
-                  @drop.prevent="onDrop"
-                >
-                  <i class="pi pi-cloud-upload" />
-                  <p class="drop-title">{{ t.admin.chooseFile }}</p>
-                  <p class="muted small">{{ t.admin.dropHint }}</p>
-                  <button type="button" class="btn" @click.stop="openPicker">
-                    <i class="pi pi-folder-open" />
-                    <span>选择文件</span>
+                <div class="mode-tabs">
+                  <button
+                    type="button"
+                    class="mode-tab"
+                    :class="{ on: importMode === 'file' }"
+                    @click="switchMode('file')"
+                  >
+                    文件导入（CSV/JSON/Word）
+                  </button>
+                  <button
+                    type="button"
+                    class="mode-tab"
+                    :class="{ on: importMode === 'text' }"
+                    @click="switchMode('text')"
+                  >
+                    粘贴文本导入
                   </button>
                 </div>
 
-                <input
-                  ref="fileInput"
-                  type="file"
-                  accept=".csv,.json"
-                  class="file-input"
-                  @change="onFileChange"
-                />
+                <template v-if="importMode === 'file'">
+                  <div class="spread">
+                    <h2 class="section-title">{{ t.admin.chooseFile }}</h2>
+                    <span v-if="fileName" class="muted small file-name">{{ fileName }}</span>
+                  </div>
+
+                  <div
+                    class="drop-zone"
+                    :class="{ dragging }"
+                    @click="openPicker"
+                    @dragover.prevent="onDragOver"
+                    @dragleave.prevent="onDragLeave"
+                    @drop.prevent="onDrop"
+                  >
+                    <i class="pi pi-cloud-upload" />
+                    <p class="drop-title">{{ t.admin.chooseFile }}</p>
+                    <p class="muted small">支持 CSV、JSON 与 Word（.docx）文件；也可切换到「粘贴文本导入」</p>
+                    <button type="button" class="btn" @click.stop="openPicker">
+                      <i class="pi pi-folder-open" />
+                      <span>选择文件</span>
+                    </button>
+                  </div>
+
+                  <input
+                    ref="fileInput"
+                    type="file"
+                    accept=".csv,.json,.docx"
+                    class="file-input"
+                    @change="onFileChange"
+                  />
+                </template>
+
+                <template v-else>
+                  <div class="spread">
+                    <h2 class="section-title">粘贴题目文本</h2>
+                    <button type="button" class="btn small-btn" @click="fillTextSample">
+                      填入示例
+                    </button>
+                  </div>
+                  <p class="hint text-hint">
+                    支持按题号（如「1.」「2、」）或空行切分多道题；每题可写题干、选项 A-D、答案、解析、年级、学科、题型、难度（可省略，默认数学/1 年级/单选）。
+                  </p>
+                  <textarea
+                    v-model="textInput"
+                    class="input text-area"
+                    rows="12"
+                    placeholder="1. 下面哪个数最大？&#10;A. 12&#10;B. 15&#10;C. 9&#10;D. 20&#10;答案：D&#10;解析：20 大于 15、12、9。&#10;年级：二年级&#10;学科：数学&#10;题型：单选"
+                  />
+                  <button
+                    type="button"
+                    class="btn primary full"
+                    :disabled="previewing || !textInput.trim()"
+                    @click="previewText"
+                  >
+                    <i class="pi pi-search" />
+                    <span>{{ previewing ? '解析中…' : '预览文本题目' }}</span>
+                  </button>
+                </template>
 
                 <div v-if="previewing" class="loading muted">
                   <i class="pi pi-spin pi-spinner" /> {{ t.common.status.loading }}
@@ -159,6 +212,19 @@
                   <div class="spread preview-head">
                     <strong>{{ t.admin.previewTitle }}</strong>
                     <span class="muted small">{{ t.admin.previewCount(preview.total) }}</span>
+                  </div>
+
+                  <div v-if="preview.valid !== undefined" class="preview-stats">
+                    <span class="stat ok">可导入 {{ preview.valid }}</span>
+                    <span v-if="preview.skipped" class="stat skip">重复跳过 {{ preview.skipped }}</span>
+                    <span v-if="preview.invalid" class="stat bad">错误 {{ preview.invalid }}</span>
+                  </div>
+
+                  <div v-if="preview.errors && preview.errors.length" class="preview-errors">
+                    <div class="muted small">以下条目存在问题，确认导入时不会入库：</div>
+                    <ul class="error-list">
+                      <li v-for="(item, index) in preview.errors" :key="index">{{ item }}</li>
+                    </ul>
                   </div>
 
                   <div class="preview-section">
@@ -192,7 +258,7 @@
                   <button
                     type="button"
                     class="btn primary full confirm-btn"
-                    :disabled="importing"
+                    :disabled="importing || (preview.valid !== undefined && preview.valid === 0)"
                     @click="confirmImport"
                   >
                     <i class="pi pi-check" />
@@ -238,6 +304,8 @@ const notice = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 let noticeTimer: number | undefined
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const importMode = ref<'file' | 'text'>('file')
+const textInput = ref('')
 const fileName = ref('')
 const rawText = ref('')
 const preview = ref<ImportPreview | null>(null)
@@ -245,6 +313,125 @@ const result = ref<ImportResult | null>(null)
 const previewing = ref(false)
 const importing = ref(false)
 const dragging = ref(false)
+
+const TEXT_SAMPLE = `1. 下面哪个数最大？
+A. 12
+B. 15
+C. 9
+D. 20
+答案：D
+解析：20 大于 15、12、9。
+年级：二年级
+学科：数学
+题型：单选
+难度：简单
+
+2. 3 + 5 = ?
+答案：8
+解析：3 加 5 等于 8。
+年级：一年级
+学科：数学
+题型：填空
+
+3. 判断：一年有 12 个月。
+答案：正确
+解析：一年有 12 个月。
+年级：三年级
+学科：数学
+题型：判断`
+
+const JSON_EXAMPLE = [
+  {
+    subject: '数学',
+    grade: 2,
+    type: '单选',
+    stem: '下面哪个数最大？',
+    options: ['12', '15', '9', '20'],
+    answer: 'D',
+    solution: '20 大于 15、12、9。',
+    difficulty: 1
+  },
+  {
+    subject: '数学',
+    grade: 3,
+    type: '多选',
+    stem: '下面哪些数是偶数？',
+    options: ['2', '4', '5', '7'],
+    answer: 'A,C',
+    solution: '2 和 4 能被 2 整除。',
+    difficulty: 2
+  },
+  {
+    subject: '语文',
+    grade: 1,
+    type: '看拼音写词语',
+    stem: '看拼音写词语：chūn tiān',
+    options: { words: [{ pinyin: ['chūn', 'tiān'], chars: ['春', '天'] }] },
+    answer: '春天',
+    solution: '读准声调，写出“春天”。',
+    difficulty: 1
+  },
+  {
+    subject: '数学',
+    grade: 2,
+    type: '填空',
+    stem: '3 + 5 = ___',
+    answer: '8|八',
+    solution: '3 加 5 等于 8。',
+    difficulty: 1
+  }
+]
+
+function switchMode(mode: 'file' | 'text'): void {
+  if (importMode.value === mode) return
+  importMode.value = mode
+  preview.value = null
+  result.value = null
+  rawText.value = ''
+  fileName.value = ''
+  previewing.value = false
+}
+
+async function fillTextSample(): Promise<void> {
+  textInput.value = TEXT_SAMPLE
+  await previewText()
+}
+
+async function previewText(): Promise<void> {
+  if (previewing.value) return
+  const text = textInput.value.trim()
+  if (!text) {
+    fail('请先粘贴题目文本')
+    return
+  }
+  previewing.value = true
+  preview.value = null
+  result.value = null
+  try {
+    const parsed = await importApi.preview(token.value, text, '粘贴文本.txt')
+    rawText.value = text
+    fileName.value = '粘贴文本.txt'
+    preview.value = parsed
+  } catch (error) {
+    rawText.value = ''
+    fileName.value = ''
+    if (!handleAuthError(error)) fail(msg(error, t.common.status.error))
+  } finally {
+    previewing.value = false
+  }
+}
+
+function downloadJsonExample(): void {
+  const blob = new Blob([JSON.stringify(JSON_EXAMPLE, null, 2)], {
+    type: 'application/json;charset=utf-8'
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '题目导入示例.json'
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 function setNotice(type: 'success' | 'error', text: string): void {
   notice.value = { type, text }
@@ -359,10 +546,20 @@ async function onFileChange(event: Event): Promise<void> {
   if (file) await handleFile(file)
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
 async function handleFile(file: File): Promise<void> {
   const name = file.name.toLowerCase()
-  if (!name.endsWith('.csv') && !name.endsWith('.json')) {
-    fail(t.admin.dropHint)
+  const isDocx = name.endsWith('.docx')
+  if (!name.endsWith('.csv') && !name.endsWith('.json') && !isDocx) {
+    fail('仅支持 CSV、JSON 或 Word（.docx）文件')
     return
   }
 
@@ -370,7 +567,7 @@ async function handleFile(file: File): Promise<void> {
   preview.value = null
   result.value = null
   try {
-    const raw = await file.text()
+    const raw = isDocx ? bytesToBase64(new Uint8Array(await file.arrayBuffer())) : await file.text()
     const parsed = await importApi.preview(token.value, raw, file.name)
     rawText.value = raw
     fileName.value = file.name
@@ -402,6 +599,7 @@ function reselect(): void {
   preview.value = null
   rawText.value = ''
   fileName.value = ''
+  if (importMode.value === 'text') return
   openPicker()
 }
 
@@ -928,6 +1126,94 @@ onBeforeUnmount(() => {
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 20px;
+}
+
+.template-btn {
+  margin-top: 8px;
+}
+
+.mode-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-sunken);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.mode-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.mode-tab.on {
+  background: var(--bg-raised);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(20, 40, 80, 0.12);
+}
+
+.small-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.text-hint {
+  margin: 0 0 8px;
+}
+
+.text-area {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 220px;
+  padding: 10px 12px;
+  line-height: 1.65;
+  font-size: 13px;
+  resize: vertical;
+  font-family: inherit;
+  margin-bottom: 10px;
+}
+
+.preview-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stat {
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.stat.ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.stat.skip {
+  background: var(--bg-sunken);
+  color: var(--ink-soft);
+}
+
+.stat.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.preview-errors {
+  margin-top: 10px;
 }
 
 @media (max-width: 1000px) {
