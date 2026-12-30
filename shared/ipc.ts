@@ -125,7 +125,15 @@ export const IPC = {
   videoAdminDouyinStart: 'video:admin-douyin-start',
   videoAdminDouyinProgress: 'video:admin-douyin-progress',
   videoAdminDouyinCancel: 'video:admin-douyin-cancel',
-  videoAdminRelocate: 'video:admin-relocate'
+  videoAdminRelocate: 'video:admin-relocate',
+  aiProfiles: 'ai:profiles',
+  aiProfileSave: 'ai:profile-save',
+  aiProfileDelete: 'ai:profile-delete',
+  aiProfileActivate: 'ai:profile-activate',
+  aiTest: 'ai:test',
+  questionAdminIds: 'question:admin-ids',
+  questionAiModify: 'question:ai-modify',
+  questionAiGenerate: 'question:ai-generate'
 } as const
 
 export const IPC_CHANNELS = Object.values(IPC) as string[]

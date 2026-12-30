@@ -209,6 +209,13 @@ npm run fpk:build
 - **fnOS 文件访问授权**：fpk 以 `run-as=package` 的 `zxstudy` 用户运行，引用或扫描 `/vol1/...` 等 NAS 路径前，需要先在 fnOS 中为该应用开启「应用设置 → 可访问文件」授权对应目录（或文件夹权限）。未授权或路径不存在时，服务端会返回明确的中文提示；扫描错误与忽略项可在家长端「查看扫描详情」中查看。
 - 学生端按「当前孩子年级（可切换）→ 上册/下册 → 学科（全部/语文/数学/英语）」浏览已上架视频，卡片显示进度与完成状态；播放页使用原生 `<video controls playsinline>`，每 5 秒及暂停/结束/切后台时保存进度，观看达到 90%（或距结尾 5 秒内）记为已完成；同一服务端账号在不同设备上共享进度。
 
+### AI 设置与题目助手
+
+- 家长端新增 `#/admin/ai`「AI 设置」页（复用家长管理默认密码与登录令牌），可配置多套 OpenAI 兼容接口（Base URL、API Key、模型名、temperature、最大并发、超时），支持测试连接并显示成功/失败原因。支持 DeepSeek（如 `https://api.deepseek.com`、`deepseek-chat`）、豆包/火山方舟（如 `https://ark.cn-beijing.volces.com/api/v3`）与 OpenAI（如 `https://api.openai.com/v1`）等兼容 `/chat/completions` 的服务。
+- API Key 仅保存在本机 `study-platform.db` 的 `app_setting` 表，界面只显示掩码（如 `sk-••••1234`），编辑时留空表示保留原 Key；不写入日志、代码仓库或 fpk 安装包。
+- 题库管理支持勾选或「按当前筛选全选（最多 100 题）」，通过「AI 批量修改」输入自然语言或快捷选项（提高难度/降低难度/换成更难的综合题/补充并改写解析/统一格式），按每批 3-10 题分批请求；结果先逐题预览原题→新题 diff，可逐题/全部应用或重试失败项；应用后写入用户库 override 副本（bank.db 只读），练习、组卷、错题与统计立即生效；失败不会修改原数据。
+- 「AI 出题」可按年级/册次/学科/题型/数量/难度（基础/提高/培优/竞赛思维）与知识点生成带答案与解析的新题，也可勾选已有题作为参考「针对内置题库加难」批量生成更难的同类题；生成结果先预览，有效题确认后写入用户题表，缺答案/缺解析/重复题会被标为无效不可导入。
+
 ### 常用脚本
 
 | 命令 | 说明 |
@@ -227,6 +234,7 @@ npm run fpk:build
 | `npm run test:video` | 视频模块核心、抖音链接与 HTTP 集成测试（含上传、MOV/M4V、Range 播放、路径引用、目录扫描、路径移动） |
 | `npm run test:questions` | 题库单元与 HTTP 集成测试（含粘贴文本/CSV/JSON/Word 导入、预览错误行与解析必填） |
 | `npm run test:douyin` | 抖音链接/短链解析、分享页解析、mock 下载进度/取消/失败与入库测试 |
+| `npm run test:ai` | AI 配置/掩码/测试连接、批量修改预览与失败不落库、AI 出题入库（mock OpenAI 兼容服务） |
 | `npm run audio:build` | 重新生成英语词表发音库 |
 | `npm run asr:fetch` | 下载本地英语识别模型 |
 | `npm run rebuild` | 重建 better-sqlite3 原生模块 |

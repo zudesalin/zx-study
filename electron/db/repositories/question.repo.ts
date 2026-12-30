@@ -144,6 +144,25 @@ function buildWhere(filter: QuestionFilter): { sql: string; params: unknown[] } 
   }
 }
 
+export function listQuestionIds(
+  filter: QuestionFilter,
+  limit = 200
+): { ids: number[]; total: number } {
+  const where = buildWhere(filter)
+  const db = getDb()
+  const total = (
+    db.prepare(`SELECT COUNT(*) AS c FROM (${EFFECTIVE_QUESTION_SQL}) q ${where.sql}`).get(...where.params) as {
+      c: number
+    }
+  ).c
+  const rows = db
+    .prepare(
+      `SELECT q.id AS id FROM (${EFFECTIVE_QUESTION_SQL}) q ${where.sql} ORDER BY q.id ASC LIMIT ?`
+    )
+    .all(...where.params, Math.max(1, limit)) as { id: number }[]
+  return { ids: rows.map((row) => row.id), total }
+}
+
 export function pageQuestions(filter: QuestionFilter): QuestionPage {
   const page = Math.max(1, filter.page ?? 1)
   const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 20))

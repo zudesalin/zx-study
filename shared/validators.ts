@@ -499,3 +499,83 @@ export const videoAdminRelocateSchema = z.object({
   id: videoIdSchema,
   path: z.string().trim().min(1, '请填写新的文件路径').max(1000, '路径过长')
 })
+
+// ───────────────────────── AI 配置与题目助手 ─────────────────────────
+
+const aiProfileInputFields = {
+  name: z.string().trim().min(1, '请填写配置名称').max(60, '配置名称不能超过 60 个字'),
+  baseUrl: z.string().trim().min(1, '请填写 Base URL').max(500, 'Base URL 过长'),
+  apiKey: z.string().max(500, 'API Key 过长').optional(),
+  model: z.string().trim().min(1, '请填写模型名').max(120, '模型名过长'),
+  temperature: z.number().min(0).max(2).optional(),
+  maxConcurrency: z.number().int().min(1).max(8).optional(),
+  timeoutMs: z.number().int().min(5000).max(600000).optional()
+}
+
+export const aiProfileSaveSchema = z.object({
+  token: adminTokenField,
+  profile: z.object({
+    id: z.string().trim().max(100).optional(),
+    ...aiProfileInputFields
+  })
+})
+
+export const aiProfileIdSchema = z.object({
+  token: adminTokenField,
+  id: z.string().trim().min(1, '配置不存在').max(100)
+})
+
+export const aiTestSchema = z.object({
+  token: adminTokenField,
+  profileId: z.string().trim().max(100).optional(),
+  draft: z
+    .object({
+      id: z.string().trim().max(100).optional(),
+      baseUrl: z.string().trim().max(500).optional(),
+      apiKey: z.string().max(500).optional(),
+      model: z.string().trim().max(120).optional(),
+      temperature: z.number().min(0).max(2).optional(),
+      maxConcurrency: z.number().int().min(1).max(8).optional(),
+      timeoutMs: z.number().int().min(5000).max(600000).optional()
+    })
+    .optional()
+})
+
+export const questionAdminIdsSchema = z.object({
+  token: adminTokenField,
+  filter: questionFilterSchema.optional(),
+  limit: z.number().int().min(1).max(200).optional()
+})
+
+export const questionAiModifySchema = z
+  .object({
+    token: adminTokenField,
+    ids: z.array(z.number().int().positive()).min(1, '请选择要修改的题目').max(200, '一次最多选择 200 题').optional(),
+    filter: questionFilterSchema.optional(),
+    instruction: z.string().max(2000, '修改要求过长').optional(),
+    quickOption: z.string().max(50).optional(),
+    batchSize: z.number().int().min(1).max(10).optional(),
+    profileId: z.string().trim().max(100).optional(),
+    maxQuestions: z.number().int().min(1).max(200).optional()
+  })
+  .refine((value) => (value.ids && value.ids.length > 0) || Boolean(value.filter), {
+    message: '请选择要修改的题目或筛选范围'
+  })
+  .refine(
+    (value) => Boolean(value.quickOption) || Boolean(value.instruction && value.instruction.trim()),
+    { message: '请输入修改要求或选择快捷选项' }
+  )
+
+export const questionAiGenerateSchema = z.object({
+  token: adminTokenField,
+  subjectId: z.number().int().positive('请选择学科'),
+  grade: z.number().int().min(1, '年级不合法').max(6, '年级不合法'),
+  term: z.enum(['first', 'second', 'all']).optional(),
+  type: questionTypeSchema,
+  count: z.number().int().min(1, '生成数量至少 1 题').max(10, '一次最多生成 10 题'),
+  difficultyLevel: z.enum(['basic', 'improve', 'excellent', 'competition']).optional(),
+  topic: z.string().trim().max(300, '知识点/要求过长').optional(),
+  referenceIds: z.array(z.number().int().positive()).max(10, '参考题目最多 10 题').optional(),
+  source: z.string().trim().max(60).optional(),
+  profileId: z.string().trim().max(100).optional()
+})

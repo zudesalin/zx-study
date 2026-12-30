@@ -18,6 +18,7 @@ import {
 import {
   createQuestion,
   deleteQuestion,
+  listQuestionIds,
   pageQuestions,
   typeStats,
   updateQuestion
@@ -167,8 +168,25 @@ import {
   videoAdminDouyinStartSchema,
   videoAdminDouyinProgressSchema,
   videoAdminDouyinCancelSchema,
-  videoAdminRelocateSchema
+  videoAdminRelocateSchema,
+  aiProfileSaveSchema,
+  aiProfileIdSchema,
+  aiTestSchema,
+  questionAdminIdsSchema,
+  questionAiModifySchema,
+  questionAiGenerateSchema
 } from '../shared/validators'
+import {
+  deleteAiProfile,
+  getAiConfig,
+  saveAiProfile,
+  setActiveAiProfile
+} from './ai/config'
+import {
+  generateQuestionsWithAi,
+  modifyQuestionsWithAi,
+  testAiConnection
+} from './ai/service'
 import { ValidationError } from './errors'
 
 type Payload = Record<string, unknown>
@@ -313,6 +331,43 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
     const input = validate(questionAdminListSchema, payload)
     requireAdminToken(input.token)
     return pageQuestions(input.filter ?? {})
+  })
+
+  handle(IPC.questionAdminIds, (payload) => {
+    const input = validate(questionAdminIdsSchema, payload)
+    requireAdminToken(input.token)
+    return listQuestionIds(input.filter ?? {}, input.limit ?? 100)
+  })
+
+  handle(IPC.questionAiModify, async (payload) => {
+    const input = validate(questionAiModifySchema, payload)
+    requireAdminToken(input.token)
+    return modifyQuestionsWithAi({
+      ids: input.ids,
+      filter: input.filter,
+      instruction: input.instruction,
+      quickOption: input.quickOption,
+      batchSize: input.batchSize,
+      profileId: input.profileId,
+      maxQuestions: input.maxQuestions
+    })
+  })
+
+  handle(IPC.questionAiGenerate, async (payload) => {
+    const input = validate(questionAiGenerateSchema, payload)
+    requireAdminToken(input.token)
+    return generateQuestionsWithAi({
+      subjectId: input.subjectId,
+      grade: input.grade,
+      term: input.term,
+      type: input.type,
+      count: input.count,
+      difficultyLevel: input.difficultyLevel,
+      topic: input.topic,
+      referenceIds: input.referenceIds,
+      source: input.source,
+      profileId: input.profileId
+    })
   })
 
   handle(IPC.questionCreate, (payload) => {
@@ -827,5 +882,36 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
     const input = validate(videoAdminRelocateSchema, payload)
     requireAdminToken(input.token)
     return relocateVideoPath(input.id, input.path)
+  })
+
+  // AI 设置与题目助手
+  handle(IPC.aiProfiles, (payload) => {
+    const input = validate(videoAdminTokenSchema, payload)
+    requireAdminToken(input.token)
+    return getAiConfig()
+  })
+
+  handle(IPC.aiProfileSave, (payload) => {
+    const input = validate(aiProfileSaveSchema, payload)
+    requireAdminToken(input.token)
+    return saveAiProfile(input.profile)
+  })
+
+  handle(IPC.aiProfileDelete, (payload) => {
+    const input = validate(aiProfileIdSchema, payload)
+    requireAdminToken(input.token)
+    return deleteAiProfile(input.id)
+  })
+
+  handle(IPC.aiProfileActivate, (payload) => {
+    const input = validate(aiProfileIdSchema, payload)
+    requireAdminToken(input.token)
+    return setActiveAiProfile(input.id)
+  })
+
+  handle(IPC.aiTest, async (payload) => {
+    const input = validate(aiTestSchema, payload)
+    requireAdminToken(input.token)
+    return testAiConnection({ profileId: input.profileId, draft: input.draft })
   })
 }

@@ -173,6 +173,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: '家长管理 · 批量导入' }
   },
   {
+    path: '/admin/ai',
+    name: 'admin-ai',
+    component: () => import('@/views/admin/AiSettingsView.vue'),
+    meta: { public: true, title: '家长管理 · AI 设置' }
+  },
+  {
     path: '/paper-editor',
     name: 'paper-editor',
     component: () => import('@/views/print/PaperEditorView.vue'),

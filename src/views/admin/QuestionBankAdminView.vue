@@ -18,6 +18,10 @@
             <i class="pi pi-upload" />
             <span>批量导入</span>
           </RouterLink>
+          <RouterLink to="/admin/ai" class="back-link">
+            <i class="pi pi-sparkles" />
+            <span>AI 设置</span>
+          </RouterLink>
           <RouterLink to="/home" class="back-link">
             <i class="pi pi-arrow-left" />
             <span>返回学生端</span>
@@ -129,6 +133,52 @@
             </div>
           </div>
 
+          <div class="ai-toolbar">
+            <div class="sel-info">
+              <span class="sel-count">已选 <strong>{{ selectedIds.length }}</strong> 题</span>
+              <button
+                type="button"
+                class="btn small-btn"
+                :disabled="loadingList || items.length === 0"
+                @click="togglePageSelection"
+              >
+                {{ pageAllSelected ? '取消本页全选' : '全选本页' }}
+              </button>
+              <button
+                type="button"
+                class="btn small-btn"
+                :disabled="selectingByFilter || loadingList"
+                @click="selectByFilter"
+              >
+                <i class="pi" :class="selectingByFilter ? 'pi-spin pi-spinner' : 'pi-filter'" />
+                <span>按当前筛选全选（最多 100 题）</span>
+              </button>
+              <button
+                type="button"
+                class="btn small-btn"
+                :disabled="selectedIds.length === 0"
+                @click="clearSelection"
+              >
+                清空选择
+              </button>
+            </div>
+            <div class="ai-actions">
+              <button
+                type="button"
+                class="btn"
+                :disabled="selectedIds.length === 0"
+                @click="openAiModify"
+              >
+                <i class="pi pi-sparkles" />
+                <span>AI 批量修改</span>
+              </button>
+              <button type="button" class="btn" @click="openAiGenerate">
+                <i class="pi pi-plus-circle" />
+                <span>{{ selectedIds.length > 0 ? 'AI 出题 / 同类加难' : 'AI 出题' }}</span>
+              </button>
+            </div>
+          </div>
+
           <div class="list-bar">
             <span class="muted">
               共 {{ total }} 道题<span v-if="total > 0">，第 {{ page }} / {{ totalPages }} 页</span>
@@ -177,6 +227,15 @@
               <table class="vt q-table">
                 <thead>
                   <tr>
+                    <th class="sel-col">
+                      <input
+                        type="checkbox"
+                        :checked="pageAllSelected"
+                        :disabled="items.length === 0"
+                        aria-label="全选本页"
+                        @change="togglePageSelection"
+                      />
+                    </th>
                     <th>题目</th>
                     <th>学科 / 年级</th>
                     <th>题型</th>
@@ -187,6 +246,14 @@
                 </thead>
                 <tbody>
                   <tr v-for="item in items" :key="item.id" class="row-click" @click="openDetail(item)">
+                    <td class="sel-col" @click.stop>
+                      <input
+                        type="checkbox"
+                        :checked="isSelected(item.id)"
+                        :aria-label="`选择题目 ${item.id}`"
+                        @change="toggleSelect(item.id)"
+                      />
+                    </td>
                     <td>
                       <div class="q-cell">
                         <span class="q-stem" :title="item.stem">{{ stemSnippet(item.stem, 72) }}</span>
@@ -215,6 +282,17 @@
 
             <div class="cards" :class="{ dim: loadingList }">
               <article v-for="item in items" :key="item.id" class="mcard" @click="openDetail(item)">
+                <div class="mcard-top" @click.stop>
+                  <label class="check-label">
+                    <input
+                      type="checkbox"
+                      :checked="isSelected(item.id)"
+                      :aria-label="`选择题目 ${item.id}`"
+                      @change="toggleSelect(item.id)"
+                    />
+                    <span>选择此题</span>
+                  </label>
+                </div>
                 <div class="mcard-stem">{{ stemSnippet(item.stem, 88) }}</div>
                 <div v-if="item.knowledgeName" class="q-sub">知识点：{{ item.knowledgeName }}</div>
                 <div class="mcard-meta">
@@ -271,6 +349,24 @@
       :default-subject-id="filters.subjectId === '' ? null : filters.subjectId"
       :default-grade="filters.grade === '' ? null : filters.grade"
       @saved="onSaved"
+    />
+
+    <AiModifyDialog
+      v-model:visible="aiModifyVisible"
+      :token="token"
+      :selected-ids="selectedIds"
+      @applied="onAiApplied"
+    />
+
+    <AiGenerateDialog
+      v-model:visible="aiGenerateVisible"
+      :token="token"
+      :subjects="subjects"
+      :default-subject-id="filters.subjectId === '' ? null : filters.subjectId"
+      :default-grade="filters.grade === '' ? null : filters.grade"
+      :default-type="filters.type || null"
+      :reference-ids="aiGenerateRefIds"
+      @applied="onAiApplied"
     />
 
     <Dialog
@@ -336,6 +432,8 @@ import { RouterLink } from 'vue-router'
 import Dialog from 'primevue/dialog'
 import QuestionDetailDialog from '@/components/admin/QuestionDetailDialog.vue'
 import QuestionFormDialog from '@/components/admin/QuestionFormDialog.vue'
+import AiModifyDialog from '@/components/admin/AiModifyDialog.vue'
+import AiGenerateDialog from '@/components/admin/AiGenerateDialog.vue'
 import { contentApi, parentAdminApi, questionApi } from '@/api'
 import {
   ALL_TYPES,
@@ -386,6 +484,75 @@ const filters = reactive<{
 
 const detailVisible = ref(false)
 const detailQuestion = ref<Question | null>(null)
+
+const selectedIds = ref<number[]>([])
+const selectingByFilter = ref(false)
+const aiModifyVisible = ref(false)
+const aiGenerateVisible = ref(false)
+const aiGenerateRefIds = ref<number[]>([])
+
+const pageAllSelected = computed(
+  () => items.value.length > 0 && items.value.every((item) => selectedIds.value.includes(item.id))
+)
+
+function isSelected(id: number): boolean {
+  return selectedIds.value.includes(id)
+}
+
+function toggleSelect(id: number): void {
+  selectedIds.value = isSelected(id)
+    ? selectedIds.value.filter((item) => item !== id)
+    : [...selectedIds.value, id]
+}
+
+function togglePageSelection(): void {
+  if (pageAllSelected.value) {
+    const pageIds = new Set(items.value.map((item) => item.id))
+    selectedIds.value = selectedIds.value.filter((id) => !pageIds.has(id))
+  } else {
+    selectedIds.value = Array.from(new Set([...selectedIds.value, ...items.value.map((item) => item.id)]))
+  }
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+}
+
+async function selectByFilter(): Promise<void> {
+  if (selectingByFilter.value || !token.value) return
+  selectingByFilter.value = true
+  try {
+    const result = await questionApi.ids(token.value, buildFilter(), 100)
+    selectedIds.value = result.ids
+    if (result.ids.length === 0) {
+      setNotice('error', '当前筛选条件下没有题目')
+    } else {
+      const extra = result.total > result.ids.length ? `（共 ${result.total} 题，单次最多选择 100 题）` : ''
+      setNotice('success', `已按当前筛选选择 ${result.ids.length} 题${extra}`)
+    }
+  } catch (error) {
+    if (!handleAuthError(error)) setNotice('error', msg(error, '按筛选选择题目失败'))
+  } finally {
+    selectingByFilter.value = false
+  }
+}
+
+function openAiModify(): void {
+  if (selectedIds.value.length === 0) {
+    setNotice('error', '请先勾选题目，或点击「按当前筛选全选」')
+    return
+  }
+  aiModifyVisible.value = true
+}
+
+function openAiGenerate(): void {
+  aiGenerateRefIds.value = [...selectedIds.value]
+  aiGenerateVisible.value = true
+}
+
+function onAiApplied(): void {
+  void loadList()
+}
 
 const formVisible = ref(false)
 const formMode = ref<'create' | 'edit'>('create')
@@ -441,6 +608,10 @@ function handleAuthError(error: unknown): boolean {
   authChecked.value = true
   items.value = []
   total.value = 0
+  listError.value = ''
+  selectedIds.value = []
+  aiModifyVisible.value = false
+  aiGenerateVisible.value = false
   detailVisible.value = false
   formVisible.value = false
   setNotice('error', msg(error, '管理登录已失效，请重新输入管理密码'))
@@ -502,6 +673,7 @@ async function loadSubjects(): Promise<void> {
 
 function applyFilters(): void {
   page.value = 1
+  selectedIds.value = []
   if (authed.value) void loadList()
 }
 
@@ -552,7 +724,11 @@ function logout(): void {
   items.value = []
   total.value = 0
   listError.value = ''
+  selectedIds.value = []
   detailVisible.value = false
+  aiModifyVisible.value = false
+  aiGenerateVisible.value = false
+
   formVisible.value = false
   deleteVisible.value = false
   notice.value = null
@@ -1022,6 +1198,62 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.ai-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-raised));
+}
+
+.sel-info,
+.ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sel-count {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.btn.small-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.sel-col {
+  width: 36px;
+  text-align: center;
+}
+
+.sel-col input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.mcard-top {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 2px;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
 .list-bar {
   display: flex;
   align-items: center;
@@ -1341,6 +1573,20 @@ onBeforeUnmount(() => {
   .filter-keyword {
     flex: 1 1 100%;
     min-width: 0;
+  }
+
+  .ai-toolbar {
+    padding: 10px 12px;
+  }
+
+  .sel-info,
+  .ai-actions {
+    width: 100%;
+  }
+
+  .sel-info .btn,
+  .ai-actions .btn {
+    flex: 1;
   }
 
   .list-bar {

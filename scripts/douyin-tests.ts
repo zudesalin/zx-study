@@ -813,9 +813,9 @@ test('下载超时/超限/坏魔数/403 回退与取消清理', async () => {
 
 async function main(): Promise<void> {
   await new Promise<void>((resolve) => {
-    mockServer.listen(0, '127.0.0.1', () => {
-      const address = mockServer.address()
-      mockPort = typeof address === 'object' && address ? address.port : 0
+    // 固定 49152 以下端口，避免与本机 Docker 占用的动态端口耗尽冲突
+    mockServer.listen(39130, '127.0.0.1', () => {
+      mockPort = 39130
       resolve()
     })
   })

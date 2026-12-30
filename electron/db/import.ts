@@ -373,7 +373,7 @@ function resolveSubjectId(
   throw new Error(`未知学科：${raw}（仅支持 语文、数学、英语）`)
 }
 
-function resolveQuestionType(value: unknown): QuestionType {
+export function resolveQuestionType(value: unknown): QuestionType {
   const key = normalizeTypeKey(value ?? '单选')
   const type = TYPE_ALIASES[key]
   if (!type) throw new Error(`未知题型：${String(value ?? '').trim() || '空'}（支持 单选/多选/判断/填空/完形/连线/排序/计算/看拼音写词语/简答）`)

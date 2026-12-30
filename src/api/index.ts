@@ -59,6 +59,16 @@ import type {
   PrintSourceQuestion
 } from '@shared/print'
 import type {
+  AiConfigResponse,
+  AiGenerateInput,
+  AiGenerateResponse,
+  AiModifyInput,
+  AiModifyResponse,
+  AiProfileInput,
+  AiProfilePublic,
+  AiTestResult
+} from '@shared/ai'
+import type {
   DouyinDownloadProgress,
   DouyinResolveResult,
   DouyinStartResult
@@ -198,6 +208,8 @@ export const questionApi = {
   /** 家长端管理接口（需要管理令牌） */
   page: (token: string, filter: QuestionFilter) =>
     invoke<QuestionPage>(IPC.questionAdminPage, { token, filter }),
+  ids: (token: string, filter: QuestionFilter, limit = 100) =>
+    invoke<{ ids: number[]; total: number }>(IPC.questionAdminIds, { token, filter, limit }),
   create: (token: string, input: NewQuestion) =>
     invoke<Question>(IPC.questionCreate, { token, input }),
   update: (token: string, id: number, input: NewQuestion) =>
@@ -261,6 +273,24 @@ export const statsApi = {
   overview: (userId: number) => invoke<StatsOverview>(IPC.statsOverview, { userId }),
   subjects: (userId: number) => invoke<SubjectStat[]>(IPC.statsSubjects, { userId }),
   trend: (userId: number, days = 14) => invoke<TrendPoint[]>(IPC.statsTrend, { userId, days })
+}
+
+export const aiApi = {
+  config: (token: string) => invoke<AiConfigResponse>(IPC.aiProfiles, { token }),
+  saveProfile: (token: string, profile: AiProfileInput) =>
+    invoke<AiProfilePublic>(IPC.aiProfileSave, { token, profile }),
+  deleteProfile: (token: string, id: string) =>
+    invoke<AiConfigResponse>(IPC.aiProfileDelete, { token, id }),
+  activateProfile: (token: string, id: string) =>
+    invoke<AiConfigResponse>(IPC.aiProfileActivate, { token, id }),
+  test: (
+    token: string,
+    input: { profileId?: string; draft?: Record<string, unknown> }
+  ) => invoke<AiTestResult>(IPC.aiTest, { token, ...input }),
+  modifyQuestions: (token: string, input: AiModifyInput) =>
+    invoke<AiModifyResponse>(IPC.questionAiModify, { token, ...input }),
+  generateQuestions: (token: string, input: AiGenerateInput) =>
+    invoke<AiGenerateResponse>(IPC.questionAiGenerate, { token, ...input })
 }
 
 export const importApi = {

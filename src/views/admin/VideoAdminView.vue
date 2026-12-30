@@ -14,6 +14,10 @@
             <i class="pi pi-database" />
             <span>题库管理</span>
           </RouterLink>
+          <RouterLink to="/admin/ai" class="back-link">
+            <i class="pi pi-sparkles" />
+            <span>AI 设置</span>
+          </RouterLink>
           <RouterLink to="/home" class="back-link">
             <i class="pi pi-arrow-left" />
             <span>返回学生端</span>
