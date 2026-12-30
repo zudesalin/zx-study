@@ -47,6 +47,8 @@ import {
   scanVideoRootDirs
 } from '../electron/video/sync'
 import { resetPlayTokensForTests, issuePlayToken, verifyPlayToken } from '../electron/video/play-token'
+import { resolveApiPath } from '../src/utils/api-url'
+import { detectClientVideoFormat, getFileExt } from '../src/utils/video'
 
 const root = join(__dirname, '..')
 const dataDir = mkdtempSync(join(tmpdir(), 'zx-video-test-'))
@@ -597,6 +599,30 @@ test('scanVideoRootDirs 自动收录、更新、忽略原因与缺失下架', ()
 })
 
 // ---------- receipt / runner ----------
+test('网关前缀下的 API 路径解析与客户端魔数识别', () => {
+  assert.equal(
+    resolveApiPath('/app/zxstudy/', 'api/video/3/file'),
+    '/app/zxstudy/api/video/3/file'
+  )
+  assert.equal(
+    resolveApiPath('/app/zxstudy', 'api/video/3/file'),
+    '/app/zxstudy/api/video/3/file'
+  )
+  assert.equal(
+    resolveApiPath('/app/zxstudy/index.html', 'api/video/3/file'),
+    '/app/zxstudy/api/video/3/file'
+  )
+  assert.equal(resolveApiPath('/', 'api/invoke'), '/api/invoke')
+  assert.equal(resolveApiPath('/app/zxstudy/', '/api/invoke'), '/app/zxstudy/api/invoke')
+  assert.equal(getFileExt('  MATH.MP4 '), 'mp4')
+  const mp4 = new Uint8Array(16)
+  mp4.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70], 0)
+  assert.equal(detectClientVideoFormat(mp4), 'mp4')
+  const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])
+  assert.equal(detectClientVideoFormat(webm), 'webm')
+  assert.equal(detectClientVideoFormat(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), null)
+})
+
 async function main(): Promise<void> {
   initPlatform({ userDataDir: dataDir, resourcesDir: join(root, 'build'), appRootDir: root })
   initDb()

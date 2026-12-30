@@ -4,7 +4,7 @@
 
 **Goal:** 为 zx-study 增加按年级/上-下册/学科组织的视频上传与学习模块，覆盖桌面 Electron 与 Web/fpk 双形态。
 
-**Architecture:** 元数据与进度存 `study-platform.db`（新增 `video`/`video_progress`/`app_setting`），文件存 `getUserDataDir()/videos`；Web 走流式 PUT 上传与 Range GET 播放，桌面走主进程文件复制与 `zxvideo://` 自定义协议；管理端为独立公开路由 `#/admin/videos` + 独立密码令牌，学生端新增列表页与播放页。
+**Architecture:** 元数据与进度存 `study-platform.db`（新增 `video`/`video_progress`/`app_setting`），文件存 `getUserDataDir()/videos`；Web 走流式 POST（兼容 PUT）上传与 Range GET 播放，桌面走主进程文件复制与 `zxvideo://` 自定义协议；管理端为独立公开路由 `#/admin/videos` + 独立密码令牌，学生端新增列表页与播放页。
 
 **Tech Stack:** Electron 44、Vue 3、TypeScript、PrimeVue 4、better-sqlite3、zod、Node `http`/`fs`；测试用 esbuild 打包 + Electron Node 运行。
 

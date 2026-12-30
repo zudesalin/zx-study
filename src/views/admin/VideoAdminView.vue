@@ -280,36 +280,33 @@
 
         <div v-if="sourceMode === 'file' && !editing" class="field">
           <span>视频文件</span>
-          <div
+          <label
             class="drop"
             :class="{ dragging: dragOver, 'has-file': selectedFile }"
-            role="button"
-            tabindex="0"
-            @click="fileInput?.click()"
-            @keyup.enter="fileInput?.click()"
             @dragover.prevent="dragOver = true"
             @dragleave.prevent="dragOver = false"
             @drop.prevent="onDrop"
           >
+            <input
+              ref="fileInput"
+              class="file-input"
+              type="file"
+              accept=".mp4,.webm,video/mp4,video/webm"
+              aria-label="选择视频文件"
+              @change="onFileChange"
+            />
             <template v-if="selectedFile">
               <strong>{{ selectedFile.name }}</strong>
               <br />
-              <span class="drop-sub">{{ formatVideoSize(selectedFile.size) }} · 点击或拖拽可更换</span>
+              <span class="drop-sub">{{ formatVideoSize(selectedFile.size) }} · 点击可更换文件</span>
             </template>
             <template v-else>
-              <strong>把视频拖到这里，或点击选择文件</strong>
+              <strong>点击选择视频文件</strong>
               <br />
               <span class="drop-sub">支持 MP4（H.264/AAC）与 WebM，单个文件最大 {{ maxSizeText }}</span>
             </template>
-          </div>
-          <input
-            ref="fileInput"
-            type="file"
-            class="file-hidden"
-            accept=".mp4,.webm,video/mp4,video/webm"
-            @change="onFileChange"
-          />
-          <p v-if="fileError" class="form-error">{{ fileError }}</p>
+          </label>
+          <p v-if="fileError" class="form-error" role="alert">{{ fileError }}</p>
         </div>
 
         <label v-if="sourceMode === 'path'" class="field">
@@ -370,26 +367,29 @@
             placeholder="本课重点…"
           />
         </label>
-
-        <div v-if="busy && uploadPhase" class="upbar">
-          <div class="uprow">
-            <span>{{ uploadPhase }}</span>
-            <span v-if="uploadPercent >= 0">{{ uploadPercent }}%</span>
-          </div>
-          <div class="bar">
-            <i
-              :style="{ width: uploadPercent >= 0 ? `${uploadPercent}%` : '40%' }"
-              :class="{ indeterminate: uploadPercent < 0 }"
-            />
-          </div>
-        </div>
-        <p v-if="formError" class="form-error">{{ formError }}</p>
       </div>
       <template #footer>
-        <button type="button" class="btn" :disabled="busy" @click="formVisible = false">取消</button>
-        <button type="button" class="btn primary" :disabled="busy" @click="submitForm">
-          {{ busy ? '处理中…' : editing ? '保存修改' : sourceMode === 'path' ? '保存引用' : '保存并上传' }}
-        </button>
+        <div class="dialog-foot">
+          <div v-if="busy && uploadPhase" class="upbar">
+            <div class="uprow">
+              <span>{{ uploadPhase }}</span>
+              <span v-if="uploadPercent >= 0">{{ uploadPercent }}%</span>
+            </div>
+            <div class="bar">
+              <i
+                :style="{ width: uploadPercent >= 0 ? `${uploadPercent}%` : '40%' }"
+                :class="{ indeterminate: uploadPercent < 0 }"
+              />
+            </div>
+          </div>
+          <p v-if="formError" class="form-error footer-error" role="alert">{{ formError }}</p>
+          <div class="dialog-actions">
+            <button type="button" class="btn" :disabled="busy" @click="formVisible = false">取消</button>
+            <button type="button" class="btn primary" :disabled="busy" @click="submitForm">
+              {{ busy ? '处理中…' : editing ? '保存修改' : sourceMode === 'path' ? '保存引用' : '保存并上传' }}
+            </button>
+          </div>
+        </div>
       </template>
     </Dialog>
 
@@ -740,6 +740,7 @@ const form = reactive<{
 }>({ title: '', grade: 1, term: 'first', subjectId: 1, sort: 0, description: '', path: '' })
 
 function resetFormState(): void {
+  pickSeq += 1
   formError.value = ''
   fileError.value = ''
   uploadPercent.value = 0
@@ -777,28 +778,38 @@ function openEdit(item: VideoAdminItem): void {
   formVisible.value = true
 }
 
+let pickSeq = 0
+
 async function pickFile(file: File | null): Promise<void> {
+  const seq = ++pickSeq
   fileError.value = ''
   if (!file) {
     selectedFile.value = null
     return
   }
-  selectedFile.value = file
-  if (!form.title.trim()) form.title = file.name.replace(/\.[^.]+$/, '')
   if (!config.value) {
+    selectedFile.value = null
     fileError.value = '上传配置尚未加载，请重新登录后再试'
     return
   }
   try {
     await validateClientVideoFile(file, config.value.maxBytes)
+    if (seq !== pickSeq) return
+    selectedFile.value = file
+    if (!form.title.trim()) form.title = file.name.replace(/\.[^.]+$/, '')
   } catch (error) {
+    if (seq !== pickSeq) return
+    selectedFile.value = null
     fileError.value = msg(error, '视频文件校验失败')
   }
 }
 
 function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement
-  void pickFile(input.files?.[0] ?? null)
+  const file = input.files?.[0] ?? null
+  // 清空 input 值，保证再次选择同一文件也能触发 change（部分手机浏览器需要）
+  input.value = ''
+  void pickFile(file)
 }
 
 function onDrop(event: DragEvent): void {
@@ -820,7 +831,7 @@ async function submitForm(): Promise<void> {
     return
   }
   if (!editing.value && sourceMode.value === 'file' && !selectedFile.value) {
-    formError.value = '请选择视频文件'
+    formError.value = fileError.value || '请选择视频文件'
     return
   }
   const input: VideoInput = {
@@ -858,16 +869,18 @@ async function submitForm(): Promise<void> {
     }
 
     const file = selectedFile.value
-    if (!file) throw new Error('请选择视频文件')
+    if (!file) throw new Error(fileError.value || '请选择视频文件')
     const cfg = config.value
     if (!cfg) throw new Error('上传配置尚未加载，请重新登录后再试')
+    uploadPhase.value = '正在检查视频文件…'
     await validateClientVideoFile(file, cfg.maxBytes)
     uploadPhase.value = '正在创建视频记录…'
     const created = await videoApi.adminCreate(token.value, input)
     createdId = created.id
-    const duration = await readVideoDuration(file)
-    uploadPhase.value = '正在上传… 0%'
+    // 时长读取与上传并行，避免手机浏览器读取元数据较慢时迟迟没有上传进度
+    const durationPromise = readVideoDuration(file)
     uploadPercent.value = 0
+    uploadPhase.value = '正在上传…'
     if (isDesktop && typeof window.studyAPI?.getPathForFile === 'function') {
       const filePath = window.studyAPI.getPathForFile(file)
       if (!filePath) throw new Error('无法读取所选文件的本地路径，请重新选择')
@@ -881,11 +894,11 @@ async function submitForm(): Promise<void> {
         token: token.value,
         onProgress: (percent) => {
           uploadPercent.value = percent
-          uploadPhase.value = `正在上传… ${percent}%`
         }
       })
     }
-    uploadPhase.value = '正在保存时长…'
+    uploadPhase.value = '正在保存视频信息…'
+    const duration = await durationPromise
     await videoApi.adminFinalize(token.value, createdId, duration)
     formVisible.value = false
     setNotice('success', '视频已上传')
@@ -1689,6 +1702,8 @@ onBeforeUnmount(() => {
 }
 
 .drop {
+  position: relative;
+  overflow: hidden;
   border: 1.5px dashed var(--line-strong);
   border-radius: 10px;
   padding: 16px;
@@ -1703,6 +1718,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   justify-content: center;
   box-sizing: border-box;
+}
+
+.drop:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .drop strong {
@@ -1724,8 +1744,15 @@ onBeforeUnmount(() => {
   color: var(--ink-faint);
 }
 
-.file-hidden {
-  display: none;
+/* 透明铺满的 file input：由原生控件响应点击，兼容 iOS/Android/微信内置浏览器的文件选择 */
+.file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
 }
 
 .form-grid {
@@ -1745,7 +1772,27 @@ onBeforeUnmount(() => {
 }
 
 .upbar {
-  margin-top: 10px;
+  margin-top: 0;
+}
+
+.dialog-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.footer-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .uprow {
@@ -1900,6 +1947,15 @@ onBeforeUnmount(() => {
 
   .row-sub {
     max-width: 200px;
+  }
+
+  .form-body {
+    max-height: calc(100dvh - 300px);
+  }
+
+  .dialog-actions .btn {
+    flex: 1;
+    min-height: 42px;
   }
 }
 </style>

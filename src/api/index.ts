@@ -74,6 +74,7 @@ import type {
   VideoTerm
 } from '@shared/video'
 import { invoke } from './client'
+import { resolveApiPath } from '@/utils/api-url'
 
 export { isDesktop } from './client'
 
@@ -369,7 +370,10 @@ export const videoApi = {
   adminScan: (token: string) => invoke<VideoScanResult>(IPC.videoAdminScan, { token })
 }
 
-/** 网页/fpk 端流式上传视频（PUT /api/video/:id/file），带进度回调。 */
+/**
+ * 网页/fpk 端流式上传视频（POST /api/video/:id/file，服务端同时兼容 PUT），带进度回调。
+ * 使用 POST 是为了兼容飞牛统一网关对非 GET/POST 方法的限制。
+ */
 export function uploadVideoFile(input: {
   videoId: number
   file: File
@@ -378,7 +382,8 @@ export function uploadVideoFile(input: {
 }): Promise<VideoAdminItem> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('PUT', `api/video/${input.videoId}/file?filename=${encodeURIComponent(input.file.name)}`)
+    const path = resolveApiPath(window.location.pathname, `api/video/${input.videoId}/file`)
+    xhr.open('POST', `${path}?filename=${encodeURIComponent(input.file.name)}`)
     xhr.setRequestHeader('X-Admin-Token', input.token)
     xhr.setRequestHeader('Content-Type', input.file.type || 'application/octet-stream')
     xhr.upload.onprogress = (event) => {
@@ -386,7 +391,7 @@ export function uploadVideoFile(input: {
         input.onProgress(Math.round((event.loaded / event.total) * 100))
       }
     }
-    xhr.onerror = () => reject(new Error('上传失败，请检查网络连接'))
+    xhr.onerror = () => reject(new Error('上传失败，请检查网络连接后重试'))
     xhr.onabort = () => reject(new Error('上传已取消'))
     xhr.onload = () => {
       type UploadResponse = { code?: number; message?: string; data?: VideoAdminItem }
@@ -400,7 +405,15 @@ export function uploadVideoFile(input: {
         resolve(body.data)
         return
       }
-      reject(new Error(body?.message || `上传失败（HTTP ${xhr.status}）`))
+      if (body?.message) {
+        reject(new Error(body.message))
+        return
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        reject(new Error('上传失败：服务返回数据异常，请确认应用已更新到最新版本'))
+        return
+      }
+      reject(new Error(`上传失败（HTTP ${xhr.status}），请检查视频大小或网关设置`))
     }
     xhr.send(input.file)
   })

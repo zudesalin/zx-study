@@ -1,4 +1,5 @@
 import type { IpcResponse } from '@shared/types'
+import { resolveApiPath } from '@/utils/api-url'
 
 /** 桌面端（Electron）通过 preload 暴露 studyAPI；浏览器访问（fnOS 网页版）没有该对象。 */
 export const isDesktop = typeof window !== 'undefined' && Boolean(window.studyAPI)
@@ -24,7 +25,7 @@ async function invokeOverHttp<T>(channel: string, payload: unknown): Promise<Ipc
   let response: Response
   try {
     // 使用相对路径，兼容飞牛统一网关的 /app/zxstudy 前缀与本地根路径访问
-    response = await fetch('api/invoke', {
+    response = await fetch(resolveApiPath(window.location.pathname, 'api/invoke'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channel, payload: payload ?? {} })

@@ -160,6 +160,10 @@ function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pa
     .pipe(res)
 }
 
+function logUpload(message: string): void {
+  console.log(`[video-upload] ${new Date().toISOString()} ${message}`)
+}
+
 async function handleVideoApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -230,19 +234,22 @@ async function handleVideoApi(
   const fileMatch = /^\/api\/video\/(\d+)\/file$/.exec(pathname)
   if (fileMatch && (method === 'PUT' || method === 'POST')) {
     const token = String(req.headers['x-admin-token'] ?? '')
+    const id = Number(fileMatch[1])
     if (!verifyAdminToken(token)) {
+      logUpload(`拒绝未授权上传 method=${method} id=${id}`)
       sendJson(res, 401, { code: 401, message: '管理登录已失效，请重新输入管理密码' })
       req.resume()
       return
     }
-    const id = Number(fileMatch[1])
     const record = getVideo(id)
     if (!record) {
+      logUpload(`拒绝上传，视频不存在 method=${method} id=${id}`)
       sendJson(res, 404, { code: 404, message: '视频不存在' })
       req.resume()
       return
     }
     if (record.hasFile) {
+      logUpload(`拒绝上传，已有文件 method=${method} id=${id}`)
       sendJson(res, 400, { code: 400, message: '该视频已有文件，如需更换请先删除原文件' })
       req.resume()
       return
@@ -250,6 +257,7 @@ async function handleVideoApi(
     const originalName = sanitizeOriginalName(query.get('filename') || 'video')
     const ext = getFileExtension(originalName)
     if (ext !== 'mp4' && ext !== 'webm') {
+      logUpload(`拒绝上传，格式不支持 method=${method} id=${id} filename=${originalName}`)
       sendJson(res, 400, { code: 400, message: '仅支持 MP4（H.264/AAC）或 WebM 格式的视频' })
       req.resume()
       return
@@ -257,6 +265,7 @@ async function handleVideoApi(
     const config = getVideoUploadConfig()
     const contentLength = Number(req.headers['content-length'])
     if (Number.isFinite(contentLength) && contentLength > config.maxBytes) {
+      logUpload(`拒绝上传，文件过大 method=${method} id=${id} filename=${originalName} size=${contentLength}`)
       sendJson(res, 413, {
         code: 413,
         message: `视频文件过大，单个文件不能超过 ${formatVideoLimit(config.maxBytes)}`
@@ -264,6 +273,9 @@ async function handleVideoApi(
       req.resume()
       return
     }
+    logUpload(
+      `开始 method=${method} id=${id} filename=${originalName} contentLength=${Number.isFinite(contentLength) ? contentLength : 'chunked'}`
+    )
 
     const tempPath = createTempVideoPath()
     const headerBuffer = Buffer.alloc(16)
@@ -276,6 +288,7 @@ async function handleVideoApi(
       const fail = (status: number, message: string): void => {
         if (finished) return
         finished = true
+        logUpload(`失败 id=${id} status=${status} message=${message}`)
         removeFileQuietly(tempPath)
         req.unpipe(out)
         out.destroy()
@@ -311,12 +324,15 @@ async function handleVideoApi(
             sizeBytes: size,
             header: headerBuffer.subarray(0, headerLength)
           })
+          logUpload(`完成 id=${id} filename=${originalName} size=${size}`)
           sendJson(res, 200, { code: 200, message: '成功', data: item })
         } catch (error) {
+          const message = error instanceof Error ? error.message : '保存视频失败'
+          logUpload(`失败 id=${id} status=400 message=${message}`)
           removeFileQuietly(tempPath)
           sendJson(res, 400, {
             code: 400,
-            message: error instanceof Error ? error.message : '保存视频失败'
+            message
           })
         }
         resolveUpload()

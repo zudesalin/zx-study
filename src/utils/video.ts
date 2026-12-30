@@ -36,6 +36,19 @@ export function getFileExt(fileName: string): string {
   return match ? match[1].toLowerCase() : ''
 }
 
+async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return new Uint8Array(await blob.arrayBuffer())
+  }
+  // 旧版手机 WebView 没有 Blob.arrayBuffer，退回 FileReader
+  return await new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+    reader.onerror = () => reject(new Error('读取视频文件失败，请重新选择'))
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
 /** 客户端校验：非空、大小上限、扩展名、文件头魔数与扩展名一致。 */
 export async function validateClientVideoFile(
   file: File,
@@ -49,7 +62,12 @@ export async function validateClientVideoFile(
   if (ext !== 'mp4' && ext !== 'webm') {
     throw new Error('仅支持 MP4（H.264/AAC）或 WebM 格式的视频')
   }
-  const header = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  let header: Uint8Array
+  try {
+    header = await readBlobBytes(file.slice(0, 16))
+  } catch (error) {
+    throw new Error('读取视频文件失败，请重新选择', { cause: error })
+  }
   const detected = detectClientVideoFormat(header)
   if (!detected || detected !== ext) {
     throw new Error('文件内容与扩展名不符，请上传真实的 MP4 或 WebM 视频')
@@ -59,12 +77,17 @@ export async function validateClientVideoFile(
 
 export function formatVideoSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
-  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** 读取本地视频时长（秒），失败返回 null。仅用于上传后回填时长。 */
+/** 读取本地视频时长（秒），失败返回 null。仅用于上传后回填时长，不阻塞上传。 */
 export function readVideoDuration(file: File): Promise<number | null> {
+  if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return Promise.resolve(null)
+  }
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file)
     const video = document.createElement('video')
@@ -83,13 +106,24 @@ export function readVideoDuration(file: File): Promise<number | null> {
       URL.revokeObjectURL(url)
       resolve(value)
     }
-    timer = window.setTimeout(() => finish(null), 6000)
-    video.preload = 'metadata'
-    video.onloadedmetadata = () => {
+    const report = (): void => {
       const duration = video.duration
       finish(Number.isFinite(duration) && duration > 0 ? duration : null)
     }
+    timer = window.setTimeout(() => finish(null), 4000)
+    video.preload = 'metadata'
+    video.muted = true
+    video.playsInline = true
+    video.onloadedmetadata = report
+    video.ondurationchange = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) report()
+    }
     video.onerror = () => finish(null)
     video.src = url
+    try {
+      video.load()
+    } catch {
+      // 个别旧浏览器自动开始加载
+    }
   })
 }

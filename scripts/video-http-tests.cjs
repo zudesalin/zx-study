@@ -68,11 +68,13 @@ async function invoke(channel, payload) {
   return res.json()
 }
 
-async function upload(videoId, fileName, body, token) {
+async function upload(videoId, fileName, body, token, options = {}) {
+  const method = options.method || 'PUT'
+  const baseUrl = options.baseUrl || base
   const headers = { 'Content-Type': 'application/octet-stream' }
   if (token) headers['X-Admin-Token'] = token
-  const res = await fetch(`${base}/api/video/${videoId}/file?filename=${encodeURIComponent(fileName)}`, {
-    method: 'PUT',
+  const res = await fetch(`${baseUrl}/api/video/${videoId}/file?filename=${encodeURIComponent(fileName)}`, {
+    method,
     headers,
     body
   })
@@ -354,6 +356,137 @@ test('删除上传文件类型的视频会删除本地文件', async () => {
   assert.equal(removed.code, 200)
   assert.equal(removed.data.sourceType, 'file')
   assert.equal(fs.existsSync(target), false)
+})
+
+test('POST 上传（前端默认方式）成功并记录 app.log 可查的上传日志', async () => {
+  const created = await invoke('video:admin-create', {
+    token: context.token,
+    input: { title: 'POST 上传测试', subjectId: 2, grade: 3, term: 'first', sort: 2 }
+  })
+  assert.equal(created.code, 200)
+  const payload = mp4(2048)
+  const uploaded = await upload(created.data.id, '手机上传.mp4', payload, context.token, { method: 'POST' })
+  assert.equal(uploaded.status, 200)
+  assert.equal(uploaded.json.code, 200)
+  assert.equal(uploaded.json.data.hasFile, true)
+  assert.equal(uploaded.json.data.originalName, '手机上传.mp4')
+  const stored = fs.readdirSync(path.join(dataDir, 'videos')).filter((name) => name !== '.tmp')
+  assert.ok(stored.some((name) => fs.statSync(path.join(dataDir, 'videos', name)).size === payload.length))
+  const logEscapedId = String(created.data.id)
+  assert.match(serverLog, new RegExp(`\\[video-upload\\][^\\n]*开始 method=POST id=${logEscapedId}\\b`))
+  assert.match(serverLog, new RegExp(`\\[video-upload\\][^\\n]*完成 id=${logEscapedId}\\b`))
+  const removed = await invoke('video:admin-delete', { token: context.token, id: created.data.id })
+  assert.equal(removed.code, 200)
+})
+
+test('统一网关前缀 /app/zxstudy 下静态页、invoke、POST 上传与播放均可用', async () => {
+  const prefixDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zx-video-http-prefix-'))
+  const prefixPort = port + 1
+  const prefixBase = `http://127.0.0.1:${prefixPort}`
+  const prefixServer = spawn(process.execPath, [path.join(root, 'out-server', 'server.cjs')], {
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      STUDY_DATA_DIR: prefixDataDir,
+      STUDY_RESOURCES_DIR: path.join(root, 'build'),
+      STUDY_APP_ROOT: root,
+      STUDY_RENDERER_DIR: path.join(root, 'out', 'renderer'),
+      STUDY_HOST: '127.0.0.1',
+      STUDY_PORT: String(prefixPort),
+      STUDY_GATEWAY_PREFIX: '/app/zxstudy',
+      STUDY_VIDEO_MAX_BYTES: String(MAX_BYTES)
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  let prefixLog = ''
+  prefixServer.stdout.on('data', (chunk) => {
+    prefixLog += chunk.toString()
+  })
+  prefixServer.stderr.on('data', (chunk) => {
+    prefixLog += chunk.toString()
+  })
+  try {
+    let ready = false
+    for (let i = 0; i < 80 && !ready; i += 1) {
+      try {
+        const res = await fetch(`${prefixBase}/app/zxstudy/api/health`)
+        if (res.ok) ready = true
+      } catch {
+        // 继续等待
+      }
+      if (!ready) await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+    assert.equal(ready, true, `网关前缀服务未就绪：${prefixLog}`)
+
+    const noSlash = await fetch(`${prefixBase}/app/zxstudy`, { redirect: 'manual' })
+    assert.equal(noSlash.status, 302)
+    assert.equal(noSlash.headers.get('location'), '/app/zxstudy/')
+
+    const index = await fetch(`${prefixBase}/app/zxstudy/`)
+    assert.equal(index.status, 200)
+    assert.match(await index.text(), /<div id="app">/)
+
+    const auth = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'video:admin-auth', payload: { password: '329216' } })
+    }).then((res) => res.json())
+    assert.equal(auth.code, 200)
+
+    const created = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'video:admin-create',
+        payload: {
+          token: auth.data.token,
+          input: { title: '网关上传测试', subjectId: 1, grade: 2, term: 'first', sort: 0 }
+        }
+      })
+    }).then((res) => res.json())
+    assert.equal(created.code, 200)
+
+    const uploaded = await upload(
+      created.data.id,
+      '网关视频.mp4',
+      mp4(1500),
+      auth.data.token,
+      { method: 'POST', baseUrl: `${prefixBase}/app/zxstudy` }
+    )
+    assert.equal(uploaded.status, 200)
+    assert.equal(uploaded.json.code, 200)
+    assert.equal(uploaded.json.data.hasFile, true)
+    assert.match(prefixLog, new RegExp(`\\[video-upload\\][^\\n]*完成 id=${created.data.id}\\b`))
+
+    const userRes = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'user:create', payload: { name: '网关学生', grade: 2 } })
+    }).then((res) => res.json())
+    assert.equal(userRes.code, 200)
+    const play = await fetch(`${prefixBase}/app/zxstudy/api/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'video:play',
+        payload: { userId: userRes.data.id, videoId: created.data.id }
+      })
+    }).then((res) => res.json())
+    assert.equal(play.code, 200)
+    assert.match(play.data.src, /^api\/video\/\d+\/stream\?t=/)
+    const stream = await fetch(`${prefixBase}/app/zxstudy/${play.data.src}`, {
+      headers: { Range: 'bytes=0-15' }
+    })
+    assert.equal(stream.status, 206)
+    assert.equal((await stream.arrayBuffer()).byteLength, 16)
+  } finally {
+    prefixServer.kill()
+    try {
+      fs.rmSync(prefixDataDir, { recursive: true, force: true })
+    } catch {
+      // 忽略清理失败
+    }
+  }
 })
 
 async function main() {
