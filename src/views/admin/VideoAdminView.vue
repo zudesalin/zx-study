@@ -280,32 +280,40 @@
 
         <div v-if="sourceMode === 'file' && !editing" class="field">
           <span>视频文件</span>
-          <label
+          <div
             class="drop"
             :class="{ dragging: dragOver, 'has-file': selectedFile }"
+            role="button"
+            tabindex="0"
+            @click="openFilePicker"
+            @keyup.enter="openFilePicker"
+            @keyup.space.prevent="openFilePicker"
             @dragover.prevent="dragOver = true"
             @dragleave.prevent="dragOver = false"
             @drop.prevent="onDrop"
           >
-            <input
-              ref="fileInput"
-              class="file-input"
-              type="file"
-              accept=".mp4,.webm,video/mp4,video/webm"
-              aria-label="选择视频文件"
-              @change="onFileChange"
-            />
             <template v-if="selectedFile">
               <strong>{{ selectedFile.name }}</strong>
               <br />
               <span class="drop-sub">{{ formatVideoSize(selectedFile.size) }} · 点击可更换文件</span>
             </template>
             <template v-else>
-              <strong>点击选择视频文件</strong>
+              <strong>把视频拖到这里，或点击选择文件</strong>
               <br />
               <span class="drop-sub">支持 MP4（H.264/AAC）与 WebM，单个文件最大 {{ maxSizeText }}</span>
             </template>
-          </label>
+            <button type="button" class="btn pick-btn" @click.stop="openFilePicker">
+              {{ selectedFile ? '更换视频文件' : '选择视频文件' }}
+            </button>
+          </div>
+          <input
+            id="video-file-input"
+            ref="fileInput"
+            type="file"
+            class="file-hidden"
+            accept=".mp4,.webm,video/mp4,video/webm"
+            @change="onFileChange"
+          />
           <p v-if="fileError" class="form-error" role="alert">{{ fileError }}</p>
         </div>
 
@@ -493,6 +501,22 @@ const subjectOptions = [
 
 function msg(error: unknown, fallback = '操作失败'): string {
   return error instanceof Error && error.message ? error.message : fallback
+}
+
+function trace(step: string, detail?: unknown): void {
+  if (detail === undefined) {
+    console.info(`[video-admin] ${step}`)
+  } else if (typeof detail === 'string') {
+    console.info(`[video-admin] ${step} ${detail}`)
+  } else {
+    console.info(`[video-admin] ${step}`, detail)
+  }
+}
+
+function traceError(step: string, error: unknown): string {
+  const message = msg(error, '未知错误')
+  console.error(`[video-admin] ${step}：${message}`, error)
+  return message
 }
 
 function defaultTerm(): VideoTerm {
@@ -780,35 +804,55 @@ function openEdit(item: VideoAdminItem): void {
 
 let pickSeq = 0
 
+function openFilePicker(): void {
+  const input = fileInput.value
+  if (!input) {
+    formError.value = '无法打开文件选择器，请关闭弹窗后重试'
+    traceError('打开文件选择器失败', new Error('file input 不存在'))
+    return
+  }
+  // 选择前清空值，保证再次选择同一个文件也能触发 change
+  input.value = ''
+  trace('点击选择视频文件')
+  input.click()
+}
+
 async function pickFile(file: File | null): Promise<void> {
   const seq = ++pickSeq
   fileError.value = ''
+  formError.value = ''
   if (!file) {
     selectedFile.value = null
+    trace('文件选择器未返回文件')
     return
   }
+  trace('已选择文件', { name: file.name, size: file.size, type: file.type })
   if (!config.value) {
     selectedFile.value = null
     fileError.value = '上传配置尚未加载，请重新登录后再试'
+    formError.value = fileError.value
+    traceError('选择文件失败', new Error(fileError.value))
     return
   }
   try {
-    await validateClientVideoFile(file, config.value.maxBytes)
+    const format = await validateClientVideoFile(file, config.value.maxBytes)
     if (seq !== pickSeq) return
     selectedFile.value = file
-    if (!form.title.trim()) form.title = file.name.replace(/\.[^.]+$/, '')
+    const autoTitle = file.name.replace(/\.[^.]+$/, '').trim()
+    if (!form.title.trim() && autoTitle) form.title = autoTitle
+    trace('文件校验通过', { name: file.name, format, maxBytes: config.value.maxBytes })
   } catch (error) {
     if (seq !== pickSeq) return
     selectedFile.value = null
-    fileError.value = msg(error, '视频文件校验失败')
+    fileError.value = traceError('文件校验失败', error)
+    formError.value = fileError.value
   }
 }
 
 function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
-  // 清空 input 值，保证再次选择同一文件也能触发 change（部分手机浏览器需要）
-  input.value = ''
+  trace('文件选择 change 事件', { count: input.files?.length ?? 0, name: file?.name ?? '' })
   void pickFile(file)
 }
 
@@ -818,20 +862,40 @@ function onDrop(event: DragEvent): void {
   if (sourceMode.value === 'file' && !editing.value) void pickFile(file)
 }
 
+function failValidation(message: string): void {
+  formError.value = message
+  traceError('表单校验失败', new Error(message))
+}
+
 async function submitForm(): Promise<void> {
-  if (busy.value) return
+  if (busy.value) {
+    trace('忽略重复提交（正在处理中）')
+    return
+  }
   formError.value = ''
+  trace('提交表单', {
+    editing: Boolean(editing.value),
+    sourceMode: sourceMode.value,
+    title: form.title,
+    grade: form.grade,
+    term: form.term,
+    subjectId: form.subjectId,
+    sort: form.sort,
+    hasFile: Boolean(selectedFile.value),
+    fileName: selectedFile.value?.name ?? '',
+    fileSize: selectedFile.value?.size ?? 0
+  })
   const title = form.title.trim()
   if (!title) {
-    formError.value = '请填写视频标题'
+    failValidation('请填写视频标题')
     return
   }
   if (sourceMode.value === 'path' && !form.path.trim()) {
-    formError.value = '请填写视频文件的绝对路径'
+    failValidation('请填写视频文件的绝对路径')
     return
   }
   if (!editing.value && sourceMode.value === 'file' && !selectedFile.value) {
-    formError.value = fileError.value || '请选择视频文件'
+    failValidation(fileError.value || '请选择视频文件')
     return
   }
   const input: VideoInput = {
@@ -874,9 +938,11 @@ async function submitForm(): Promise<void> {
     if (!cfg) throw new Error('上传配置尚未加载，请重新登录后再试')
     uploadPhase.value = '正在检查视频文件…'
     await validateClientVideoFile(file, cfg.maxBytes)
+    trace('校验通过，准备创建视频记录')
     uploadPhase.value = '正在创建视频记录…'
     const created = await videoApi.adminCreate(token.value, input)
     createdId = created.id
+    trace('视频记录已创建', { id: createdId, title: created.title })
     // 时长读取与上传并行，避免手机浏览器读取元数据较慢时迟迟没有上传进度
     const durationPromise = readVideoDuration(file)
     uploadPercent.value = 0
@@ -897,18 +963,23 @@ async function submitForm(): Promise<void> {
         }
       })
     }
+    trace('视频文件上传完成', { id: createdId })
     uploadPhase.value = '正在保存视频信息…'
     const duration = await durationPromise
     await videoApi.adminFinalize(token.value, createdId, duration)
+    trace('视频信息保存完成', { id: createdId, durationSec: duration })
     formVisible.value = false
     setNotice('success', '视频已上传')
     await loadList()
   } catch (error) {
+    traceError('上传流程失败', error)
     if (createdId !== null) {
       try {
         await videoApi.adminDelete(token.value, createdId)
-      } catch {
+        trace('已清理失败的上传记录', { id: createdId })
+      } catch (cleanupError) {
         // 清理失败时保留下方提示
+        traceError('清理上传记录失败', cleanupError)
       }
     }
     if (handleAuthError(error)) {
@@ -1702,8 +1773,6 @@ onBeforeUnmount(() => {
 }
 
 .drop {
-  position: relative;
-  overflow: hidden;
   border: 1.5px dashed var(--line-strong);
   border-radius: 10px;
   padding: 16px;
@@ -1720,9 +1789,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 
-.drop:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.pick-btn {
+  margin-top: 10px;
+  align-self: center;
 }
 
 .drop strong {
@@ -1744,15 +1813,9 @@ onBeforeUnmount(() => {
   color: var(--ink-faint);
 }
 
-/* 透明铺满的 file input：由原生控件响应点击，兼容 iOS/Android/微信内置浏览器的文件选择 */
-.file-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 0;
+/* 恢复 0.1.5 隐藏 input + 可见按钮触发 click 的方式：飞牛手机端 WebView 里原生 file input 透明覆盖点不动 */
+.file-hidden {
+  display: none;
 }
 
 .form-grid {

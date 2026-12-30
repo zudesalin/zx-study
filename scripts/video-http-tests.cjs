@@ -73,7 +73,9 @@ async function upload(videoId, fileName, body, token, options = {}) {
   const baseUrl = options.baseUrl || base
   const headers = { 'Content-Type': 'application/octet-stream' }
   if (token) headers['X-Admin-Token'] = token
-  const res = await fetch(`${baseUrl}/api/video/${videoId}/file?filename=${encodeURIComponent(fileName)}`, {
+  let url = `${baseUrl}/api/video/${videoId}/file?filename=${encodeURIComponent(fileName)}`
+  if (options.queryToken) url += `&token=${encodeURIComponent(options.queryToken)}`
+  const res = await fetch(url, {
     method,
     headers,
     body
@@ -372,9 +374,40 @@ test('POST 上传（前端默认方式）成功并记录 app.log 可查的上传
   assert.equal(uploaded.json.data.originalName, '手机上传.mp4')
   const stored = fs.readdirSync(path.join(dataDir, 'videos')).filter((name) => name !== '.tmp')
   assert.ok(stored.some((name) => fs.statSync(path.join(dataDir, 'videos', name)).size === payload.length))
+  const finalized = await invoke('video:admin-finalize', {
+    token: context.token,
+    id: created.data.id,
+    durationSec: 12
+  })
+  assert.equal(finalized.code, 200)
+  assert.equal(finalized.data.durationSec, 12)
   const logEscapedId = String(created.data.id)
   assert.match(serverLog, new RegExp(`\\[video-upload\\][^\\n]*开始 method=POST id=${logEscapedId}\\b`))
   assert.match(serverLog, new RegExp(`\\[video-upload\\][^\\n]*完成 id=${logEscapedId}\\b`))
+  assert.match(serverLog, /\[api\] video:admin-create -> 200/)
+  assert.match(serverLog, /\[api\] video:admin-finalize -> 200/)
+  const removed = await invoke('video:admin-delete', { token: context.token, id: created.data.id })
+  assert.equal(removed.code, 200)
+})
+
+test('上传令牌可通过查询参数传递（兼容丢失自定义请求头的网关）', async () => {
+  const created = await invoke('video:admin-create', {
+    token: context.token,
+    input: { title: '查询参数令牌上传', subjectId: 3, grade: 4, term: 'second', sort: 3 }
+  })
+  assert.equal(created.code, 200)
+  const uploaded = await upload(created.data.id, 'query-token.mp4', mp4(700), '', {
+    method: 'POST',
+    queryToken: context.token
+  })
+  assert.equal(uploaded.status, 200)
+  assert.equal(uploaded.json.code, 200)
+  assert.equal(uploaded.json.data.hasFile, true)
+  const wrong = await upload(created.data.id, 'query-token.mp4', mp4(700), '', {
+    method: 'POST',
+    queryToken: 'invalid-token'
+  })
+  assert.equal(wrong.status, 401)
   const removed = await invoke('video:admin-delete', { token: context.token, id: created.data.id })
   assert.equal(removed.code, 200)
 })

@@ -33,6 +33,16 @@ import { IPC_CHANNELS } from '../shared/ipc'
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 
+// 上传链路相关的管理通道写入 app.log，便于在 NAS 上核对前端是否发出请求
+const UPLOAD_FLOW_CHANNELS = new Set([
+  'video:admin-create',
+  'video:admin-update',
+  'video:admin-delete',
+  'video:admin-finalize',
+  'video:admin-import',
+  'video:admin-reference'
+])
+
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -233,7 +243,9 @@ async function handleVideoApi(
 
   const fileMatch = /^\/api\/video\/(\d+)\/file$/.exec(pathname)
   if (fileMatch && (method === 'PUT' || method === 'POST')) {
-    const token = String(req.headers['x-admin-token'] ?? '')
+    const headerToken = String(req.headers['x-admin-token'] ?? '')
+    const queryToken = query.get('token') ?? ''
+    const token = headerToken || queryToken
     const id = Number(fileMatch[1])
     if (!verifyAdminToken(token)) {
       logUpload(`拒绝未授权上传 method=${method} id=${id}`)
@@ -273,8 +285,9 @@ async function handleVideoApi(
       req.resume()
       return
     }
+    const userAgent = String(req.headers['user-agent'] ?? '').replace(/\s+/g, ' ').slice(0, 120)
     logUpload(
-      `开始 method=${method} id=${id} filename=${originalName} contentLength=${Number.isFinite(contentLength) ? contentLength : 'chunked'}`
+      `开始 method=${method} id=${id} filename=${originalName} contentLength=${Number.isFinite(contentLength) ? contentLength : 'chunked'} ua=${JSON.stringify(userAgent)}`
     )
 
     const tempPath = createTempVideoPath()
@@ -434,7 +447,14 @@ async function main(): Promise<void> {
             body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
               ? (body.payload as Record<string, unknown>)
               : {}
-          sendJson(res, 200, await handler(payload))
+          const result = await handler(payload)
+          if (UPLOAD_FLOW_CHANNELS.has(channel)) {
+            const code = result && typeof result === 'object' ? (result as { code?: unknown }).code : undefined
+            const message =
+              result && typeof result === 'object' ? (result as { message?: unknown }).message : undefined
+            console.log(`[api] ${channel} -> ${String(code)}${code === 200 ? '' : ` ${String(message ?? '')}`}`)
+          }
+          sendJson(res, 200, result)
         } catch (error) {
           console.error(`[server] ${channel} 处理失败：`, error)
           sendJson(res, 200, { code: 500, message: error instanceof Error ? error.message : '操作失败' })

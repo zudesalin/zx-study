@@ -372,7 +372,9 @@ export const videoApi = {
 
 /**
  * 网页/fpk 端流式上传视频（POST /api/video/:id/file，服务端同时兼容 PUT），带进度回调。
- * 使用 POST 是为了兼容飞牛统一网关对非 GET/POST 方法的限制。
+ * - 使用 POST 是为了兼容飞牛统一网关对非 GET/POST 方法的限制；
+ * - 文件名和管理令牌同时放在查询参数里（请求头仍携带），避免部分网关/WebView 丢失自定义请求头；
+ * - XHR 网络异常时用 fetch 重试一次，并把完整原因输出到浏览器控制台，页面由调用方显示错误。
  */
 export function uploadVideoFile(input: {
   videoId: number
@@ -380,42 +382,117 @@ export function uploadVideoFile(input: {
   token: string
   onProgress?: (percent: number) => void
 }): Promise<VideoAdminItem> {
+  const path = resolveApiPath(window.location.pathname, `api/video/${input.videoId}/file`)
+  const displayUrl = `${path}?filename=${encodeURIComponent(input.file.name)}`
+  const url = `${displayUrl}&token=${encodeURIComponent(input.token)}`
+  const contentType = input.file.type || 'application/octet-stream'
+  console.info('[video-upload] 开始上传', {
+    method: 'POST',
+    url: displayUrl,
+    page: window.location.pathname,
+    size: input.file.size,
+    type: contentType
+  })
+
+  const parseResponse = (status: number, statusText: string, responseText: string): VideoAdminItem => {
+    type UploadResponse = { code?: number; message?: string; data?: VideoAdminItem }
+    let body: UploadResponse | null
+    try {
+      body = JSON.parse(responseText) as UploadResponse
+    } catch {
+      body = null
+    }
+    if (status >= 200 && status < 300 && body?.code === 200 && body.data) {
+      return body.data
+    }
+    let message = body?.message
+    if (!message) {
+      if (status >= 200 && status < 300) {
+        message = '上传失败：服务返回数据异常，请确认应用已更新到最新版本'
+      } else {
+        message = `上传失败（HTTP ${status}${statusText ? ` ${statusText}` : ''}），请检查视频大小或网关设置`
+      }
+    }
+    console.error('[video-upload] 响应异常', {
+      url: displayUrl,
+      status,
+      statusText,
+      body: responseText.slice(0, 300)
+    })
+    throw new Error(message)
+  }
+
+  const uploadWithFetch = async (): Promise<VideoAdminItem> => {
+    console.warn('[video-upload] XHR 网络异常，改用 fetch 重试', displayUrl)
+    input.onProgress?.(-1)
+    let response: Response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'X-Admin-Token': input.token,
+          'Content-Type': contentType
+        },
+        body: input.file
+      })
+    } catch (error) {
+      console.error('[video-upload] fetch 重试失败', error)
+      throw new Error('上传失败：无法连接服务，请检查网络或重新打开应用后重试', { cause: error })
+    }
+    const text = await response.text().catch(() => '')
+    const data = parseResponse(response.status, response.statusText, text)
+    console.info('[video-upload] fetch 重试成功', { id: data.id })
+    return data
+  }
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    const path = resolveApiPath(window.location.pathname, `api/video/${input.videoId}/file`)
-    xhr.open('POST', `${path}?filename=${encodeURIComponent(input.file.name)}`)
+    let settled = false
+    const fail = (error: Error): void => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
+    const succeed = (data: VideoAdminItem): void => {
+      if (settled) return
+      settled = true
+      resolve(data)
+    }
+    xhr.open('POST', url)
     xhr.setRequestHeader('X-Admin-Token', input.token)
-    xhr.setRequestHeader('Content-Type', input.file.type || 'application/octet-stream')
+    xhr.setRequestHeader('Content-Type', contentType)
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && input.onProgress) {
         input.onProgress(Math.round((event.loaded / event.total) * 100))
       }
     }
-    xhr.onerror = () => reject(new Error('上传失败，请检查网络连接后重试'))
-    xhr.onabort = () => reject(new Error('上传已取消'))
-    xhr.onload = () => {
-      type UploadResponse = { code?: number; message?: string; data?: VideoAdminItem }
-      let body: UploadResponse | null
-      try {
-        body = JSON.parse(xhr.responseText) as UploadResponse
-      } catch {
-        body = null
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && body?.code === 200 && body.data) {
-        resolve(body.data)
-        return
-      }
-      if (body?.message) {
-        reject(new Error(body.message))
-        return
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        reject(new Error('上传失败：服务返回数据异常，请确认应用已更新到最新版本'))
-        return
-      }
-      reject(new Error(`上传失败（HTTP ${xhr.status}），请检查视频大小或网关设置`))
+    xhr.onerror = () => {
+      console.error('[video-upload] XHR 网络错误', { url: displayUrl, status: xhr.status, readyState: xhr.readyState })
+      if (settled) return
+      settled = true
+      void uploadWithFetch().then(resolve, reject)
     }
-    xhr.send(input.file)
+    xhr.onabort = () => {
+      console.warn('[video-upload] 上传已取消', displayUrl)
+      fail(new Error('上传已取消'))
+    }
+    xhr.onload = () => {
+      try {
+        const data = parseResponse(xhr.status, xhr.statusText, xhr.responseText || '')
+        console.info('[video-upload] 上传成功', { id: data.id })
+        succeed(data)
+      } catch (error) {
+        console.error('[video-upload] 上传失败', error)
+        fail(error instanceof Error ? error : new Error('上传失败'))
+      }
+    }
+    try {
+      xhr.send(input.file)
+    } catch (error) {
+      console.error('[video-upload] 发起 XHR 失败，改用 fetch 重试', error)
+      settled = true
+      void uploadWithFetch().then(resolve, reject)
+    }
   })
 }
 
