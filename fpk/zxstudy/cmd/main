@@ -1,111 +1,167 @@
 #!/bin/bash
-# 正贤学习平台 Web 服务生命周期脚本：main start | stop | status
-# 运行文件位于 ${TRIM_APPDEST}（应用包 app 目录），用户数据写入 ${TRIM_PKGVAR}。
-export PATH="/var/apps/nodejs_v22/target/bin:$PATH"
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 APP_DIR="${TRIM_APPDEST}"
+GATEWAY_PREFIX="/app/zxstudy"
+export PATH="/var/apps/nodejs_v22/target/bin:${PATH}"
 
 log_msg() {
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+    mkdir -p "${TRIM_PKGVAR}" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+err_msg() {
+    log_msg "$1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "zx-study: $1 (log: ${LOG_FILE})" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+    fi
+}
+
+# 启动失败时把 app.log 末尾带到 fnOS 任务日志里，方便直接看到报错。
+log_tail() {
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ] && [ -f "${LOG_FILE}" ]; then
+        tail -n 12 "${LOG_FILE}" >> "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+    fi
 }
 
 check_process() {
-  local pid="$1"
-  kill -0 "$pid" 2>/dev/null
+    local pid="$1"
+    [ -n "${pid}" ] || return 1
+    kill -0 "${pid}" 2>/dev/null || return 1
+    # 孤儿进程被 init 接管后可能已经退出但还没被回收（僵尸），不算在跑。
+    if [ -r "/proc/${pid}/stat" ]; then
+        local state
+        state="$(awk '{print $3}' "/proc/${pid}/stat" 2>/dev/null || true)"
+        [ "${state}" = "Z" ] && return 1
+    fi
+    return 0
 }
 
 status_app() {
-  if [ -f "$PID_FILE" ]; then
-    local pid
-    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
-    if [ -n "$pid" ] && check_process "$pid"; then
-      return 0
+    if [ -f "${PID_FILE}" ]; then
+        local pid
+        pid="$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')"
+        if check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
     fi
-    rm -f "$PID_FILE"
-  fi
-  return 1
+    return 1
+}
+
+resolve_node() {
+    if [ -n "${ZXSTUDY_NODE:-}" ]; then
+        echo "${ZXSTUDY_NODE}"
+        return 0
+    fi
+    if [ -x "/var/apps/nodejs_v22/target/bin/node" ]; then
+        echo "/var/apps/nodejs_v22/target/bin/node"
+        return 0
+    fi
+    command -v node 2>/dev/null || true
 }
 
 start_app() {
-  if status_app; then
-    return 0
-  fi
-
-  if ! command -v node >/dev/null 2>&1; then
-    log_msg "node not found; please install nodejs_v22 first"
-    echo "未找到 Node.js 运行时，请先安装 nodejs_v22 依赖应用" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    if status_app; then
+        return 0
+    fi
+    mkdir -p "${TRIM_PKGVAR}" "${APP_DIR}" 2>/dev/null
+    if [ ! -f "${APP_DIR}/server.cjs" ]; then
+        err_msg "missing ${APP_DIR}/server.cjs"
+        return 1
+    fi
+    local node_bin
+    node_bin="$(resolve_node)"
+    if [ -z "${node_bin}" ]; then
+        err_msg "node not found (install_dep_apps=nodejs_v22)"
+        return 1
+    fi
+    # 确认旧的 pid 不在了，残留的 socket 清掉再起，避免 bind 冲突。
+    rm -f "${SOCKET_PATH}"
+    log_msg "Starting zx-study with ${node_bin}"
+    (
+        cd "${APP_DIR}" || exit 1
+        exec env \
+            STUDY_DATA_DIR="${TRIM_PKGVAR}" \
+            STUDY_RESOURCES_DIR="${APP_DIR}" \
+            STUDY_APP_ROOT="${APP_DIR}" \
+            STUDY_RENDERER_DIR="${APP_DIR}/renderer" \
+            SOCKET_PATH="${SOCKET_PATH}" \
+            GATEWAY_PREFIX="${GATEWAY_PREFIX}" \
+            "${node_bin}" "${APP_DIR}/server.cjs"
+    ) >> "${LOG_FILE}" 2>&1 &
+    local pid=$!
+    echo "${pid}" > "${PID_FILE}"
+    local count=0
+    while [ "${count}" -lt 20 ]; do
+        if ! check_process "${pid}"; then
+            rm -f "${PID_FILE}"
+            err_msg "zx-study exited during startup"
+            log_tail
+            return 1
+        fi
+        if [ -S "${SOCKET_PATH}" ]; then
+            log_msg "zx-study started (pid=${pid})"
+            return 0
+        fi
+        sleep 0.5
+        count=$((count + 1))
+    done
+    err_msg "socket ${SOCKET_PATH} not ready after 10s"
+    log_tail
+    kill -TERM "${pid}" 2>>"${LOG_FILE}" || true
+    sleep 1
+    if check_process "${pid}"; then
+        kill -KILL "${pid}" 2>>"${LOG_FILE}" || true
+    fi
+    rm -f "${PID_FILE}" "${SOCKET_PATH}"
     return 1
-  fi
-
-  log_msg "Starting zx-study..."
-  cd "$APP_DIR" || return 1
-  STUDY_DATA_DIR="$TRIM_PKGVAR" \
-  STUDY_RESOURCES_DIR="$APP_DIR" \
-  STUDY_APP_ROOT="$APP_DIR" \
-  STUDY_RENDERER_DIR="$APP_DIR/renderer" \
-  STUDY_HOST="0.0.0.0" \
-  STUDY_PORT="${TRIM_SERVICE_PORT:-3867}" \
-    node "$APP_DIR/server.cjs" >> "$LOG_FILE" 2>&1 &
-  local pid=$!
-  echo "$pid" > "$PID_FILE"
-
-  sleep 1
-  if ! check_process "$pid"; then
-    log_msg "zx-study failed to start; see ${LOG_FILE}"
-    rm -f "$PID_FILE"
-    echo "正贤学习平台启动失败，请查看日志 ${LOG_FILE}" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    return 1
-  fi
-  return 0
 }
 
 stop_app() {
-  log_msg "Stopping zx-study..."
-
-  if [ ! -f "$PID_FILE" ]; then
+    if [ ! -f "${PID_FILE}" ]; then
+        rm -f "${SOCKET_PATH}"
+        return 0
+    fi
+    local pid
+    pid="$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')"
+    if ! check_process "${pid}"; then
+        rm -f "${PID_FILE}" "${SOCKET_PATH}"
+        return 0
+    fi
+    log_msg "Stopping zx-study (pid=${pid})"
+    kill -TERM "${pid}" 2>>"${LOG_FILE}" || true
+    local count=0
+    while check_process "${pid}" && [ "${count}" -lt 10 ]; do
+        sleep 1
+        count=$((count + 1))
+    done
+    if check_process "${pid}"; then
+        log_msg "zx-study did not exit, sending KILL"
+        kill -KILL "${pid}" 2>>"${LOG_FILE}" || true
+        sleep 1
+    fi
+    rm -f "${PID_FILE}" "${SOCKET_PATH}"
     return 0
-  fi
-
-  local pid
-  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
-
-  if [ -z "$pid" ] || ! check_process "$pid"; then
-    rm -f "$PID_FILE"
-    return 0
-  fi
-
-  kill -TERM "$pid" 2>> "$LOG_FILE" || true
-
-  local count=0
-  while check_process "$pid" && [ "$count" -lt 10 ]; do
-    sleep 1
-    count=$((count + 1))
-  done
-
-  if check_process "$pid"; then
-    kill -KILL "$pid" 2>> "$LOG_FILE" || true
-  fi
-
-  rm -f "$PID_FILE"
 }
 
 case "$1" in
-  start)
-    start_app || exit 1
-    ;;
-  stop)
-    stop_app
-    ;;
-  status)
-    if status_app; then
-      exit 0
-    fi
-    exit 3
-    ;;
-  *)
-    echo "Unknown command: $1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
-    exit 1
-    ;;
+    start)
+        start_app
+        ;;
+    stop)
+        stop_app
+        ;;
+    status)
+        if status_app; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|status}" >&2
+        exit 1
+        ;;
 esac

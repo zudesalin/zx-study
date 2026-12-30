@@ -1,5 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync
+} from 'node:fs'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { initPlatform } from '../electron/platform'
 import { setPrintService } from '../electron/print/registry'
@@ -44,6 +51,13 @@ function appVersion(root: string): string {
   } catch {
     return ''
   }
+}
+
+// 统一网关前缀（如 /app/zxstudy）：去掉末尾斜杠，空值表示直接按根路径提供
+function normalizePrefix(value: string): string {
+  const trimmed = value.trim().replace(/\/+$/, '')
+  if (!trimmed || trimmed === '/') return ''
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -137,6 +151,10 @@ async function main(): Promise<void> {
   const rendererDir = resolve(env('STUDY_RENDERER_DIR') || join(process.cwd(), 'out', 'renderer'))
   const host = env('STUDY_HOST') || '0.0.0.0'
   const port = Number(env('STUDY_PORT') || env('TRIM_SERVICE_PORT') || 3867)
+  const socketPath = env('STUDY_SOCKET') || env('SOCKET_PATH')
+  const gatewayPrefix = normalizePrefix(
+    env('STUDY_GATEWAY_PREFIX') || env('GATEWAY_PREFIX') || (socketPath ? '/app/zxstudy' : '')
+  )
 
   mkdirSync(dataDir, { recursive: true })
   initPlatform({ userDataDir: dataDir, resourcesDir, appRootDir })
@@ -152,11 +170,25 @@ async function main(): Promise<void> {
     void (async () => {
       const method = req.method ?? 'GET'
       let pathname: string
+      let search: string
       try {
-        pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+        const parsed = new URL(req.url ?? '/', 'http://localhost')
+        pathname = parsed.pathname
+        search = parsed.search
       } catch {
         sendJson(res, 400, { code: 400, message: '请求地址不合法' })
         return
+      }
+
+      if (gatewayPrefix && pathname === gatewayPrefix) {
+        if (method === 'GET' || method === 'HEAD') {
+          res.writeHead(302, { Location: `${gatewayPrefix}/${search}` })
+          res.end()
+          return
+        }
+        pathname = '/'
+      } else if (gatewayPrefix && pathname.startsWith(`${gatewayPrefix}/`)) {
+        pathname = pathname.slice(gatewayPrefix.length) || '/'
       }
 
       if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
@@ -209,16 +241,27 @@ async function main(): Promise<void> {
     })
   })
 
+  function cleanupSocket(): void {
+    if (!socketPath) return
+    try {
+      rmSync(socketPath, { force: true })
+    } catch {
+      // 已删除或进程无权清理时忽略
+    }
+  }
+
   let closing = false
   function shutdown(signal: string): void {
     if (closing) return
     closing = true
     console.log(`[server] 收到 ${signal}，正在关闭`)
     server.close(() => {
+      cleanupSocket()
       closeDb()
       process.exit(0)
     })
     setTimeout(() => {
+      cleanupSocket()
       closeDb()
       process.exit(0)
     }, 3000).unref()
@@ -226,11 +269,24 @@ async function main(): Promise<void> {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'))
   process.on('SIGINT', () => shutdown('SIGINT'))
+  process.on('exit', cleanupSocket)
 
   server.on('error', (error) => {
     console.error('[server] 监听失败：', error)
+    cleanupSocket()
     process.exit(1)
   })
+
+  if (socketPath) {
+    cleanupSocket()
+    server.listen(socketPath, () => {
+      const target = `${gatewayPrefix || '/'} → unix:${socketPath}`
+      console.log(`[server] 正贤学习平台 Web 服务已启动：${target}`)
+      console.log(`[server] 数据目录：${dataDir}`)
+      console.log(`[server] 前端目录：${rendererDir}`)
+    })
+    return
+  }
 
   server.listen(port, host, () => {
     console.log(`[server] 正贤学习平台 Web 服务已启动：http://${host}:${port}`)

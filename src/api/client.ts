@@ -23,7 +23,8 @@ export async function invoke<T>(channel: string, payload?: unknown): Promise<T> 
 async function invokeOverHttp<T>(channel: string, payload: unknown): Promise<IpcResponse<T>> {
   let response: Response
   try {
-    response = await fetch('/api/invoke', {
+    // 使用相对路径，兼容飞牛统一网关的 /app/zxstudy 前缀与本地根路径访问
+    response = await fetch('api/invoke', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channel, payload: payload ?? {} })

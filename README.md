@@ -182,12 +182,15 @@ npm run server:build
 node scripts/run-electron-node.cjs out-server/server.cjs
 
 # 生成可手动安装的 fpk 本地调试包（不签名，仅 x86_64），输出 dist-fpk/zxstudy.fpk
+# Windows 上自动使用 WSL 里的 Linux 版 fnpack 打包，并规范化权限/换行；需要 Python 3
 npm run fpk:build
 ```
 
-- 本机启动时可通过环境变量调整路径：`STUDY_DATA_DIR`（数据目录，默认 `.data-web`）、`STUDY_RESOURCES_DIR`（题库与音频资源，默认 `build`）、`STUDY_APP_ROOT`（默认当前目录）、`STUDY_RENDERER_DIR`（默认 `out/renderer`）、`STUDY_PORT`（默认 `3867`）、`STUDY_HOST`（默认 `0.0.0.0`）。
-- fpk 构建脚本会自动下载 Linux x64 原生依赖（`better-sqlite3` Node 22 预编译包、`sherpa-onnx-linux-x64`）与 `fnpack 1.3.4`；已构建过前后端时可加 `--skip-build` 跳过重复构建；也可用 `FNPACK_BIN` 指定已有的 fnpack 路径。
-- 安装包依赖 fnOS 的 `nodejs_v22` 应用，安装后应用入口在浏览器新标签页打开 `http://<NAS 地址>:3867/`；用户数据保存在应用运行数据目录（`TRIM_PKGVAR`），日志为其中的 `app.log`。
+- 本机启动时可通过环境变量调整路径：`STUDY_DATA_DIR`（数据目录，默认 `.data-web`）、`STUDY_RESOURCES_DIR`（题库与音频资源，默认 `build`）、`STUDY_APP_ROOT`（默认当前目录）、`STUDY_RENDERER_DIR`（默认 `out/renderer`）、`STUDY_PORT`（默认 `3867`）、`STUDY_HOST`（默认 `0.0.0.0`）；使用统一网关时可通过 `STUDY_SOCKET`（或 `SOCKET_PATH`）监听 Unix Socket，`STUDY_GATEWAY_PREFIX`（或 `GATEWAY_PREFIX`）指定路径前缀（默认 `/app/zxstudy`）。
+- fpk 构建脚本会自动下载 Linux x64 原生依赖（`better-sqlite3` Node 22 预编译包、`sherpa-onnx-linux-x64`）与 `fnpack 1.3.4`；已构建过前后端时可加 `--skip-build` 跳过重复构建；也可用 `FNPACK_BIN` 指定已有的 fnpack 路径。Windows 上用 `FNPACK_USE_WSL=0` 可退回 Windows 版 fnpack（随后仍会执行规范化脚本）。
+- 打包完成后由 `scripts/fix-fnos-fpk.py` 重写归档：`cmd/*` 与目录设为 0755、其余文件 0644、manifest 转 LF 并写入 `app.tgz` 的 md5 `checksum`；可单独用 `python scripts/fix-fnos-fpk.py --check dist-fpk/zxstudy.fpk` 校验。Linux 版 fnpack 打出的包保留构建用户属主（与参考 mys 包一致）。
+- 安装包依赖 fnOS 的 `nodejs_v22` 应用，桌面入口 `zxstudy.main` 为 `type=iframe`，通过飞牛统一网关 `/app/zxstudy` 访问（不占用固定端口），服务监听 `${TRIM_APPDEST}/app.sock`；在飞牛桌面点击图标即可打开。用户数据保存在应用运行数据目录（`TRIM_PKGVAR`），日志为其中的 `app.log`。
+- 更新安装包后需在应用中心重新手动安装新版本或卸载旧版本后重装，再点桌面图标验证入口。
 - Web 模式下页面已适配 iPad 与手机的横竖屏和触控操作，手机端以学习主流程为主；题库管理、导入、手动组卷与打印设置建议在电脑或横屏下使用。
 - Web 模式打印降级为浏览器打印 / 另存为 PDF，不提供服务端 PDF 生成与批量导出目录。
 - fpk 产物为未签名的本地调试包，仅支持 x86_64；正式分发前需在飞牛 fnOS 设备上安装验证并签名。

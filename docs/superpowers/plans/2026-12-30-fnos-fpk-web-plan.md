@@ -31,9 +31,10 @@
    - 逐页修补与验证（Playwright 截图 + 溢出检测 + 主流程点击）。
 
 6. **fpk 模板与构建**
-   - 新增 `fpk/zxstudy/` 模板（manifest、cmd、config、ui、图标）。
-   - 新增 `scripts/build-fpk.mjs`：下载 Linux x64 原生依赖（npmmirror 的 `better-sqlite3` Node 22 预编译包、`sherpa-onnx-linux-x64`）、装配暂存目录、调用 fnpack `build --nosign`。
-   - 输出 `dist-fpk/zxstudy.fpk`；在 WSL 的 Linux Node 22 中按 `cmd/main` 环境启动并验证接口、原生模块与静态页面；校验 fpk 清单与文件。
+   - 新增 `fpk/zxstudy/` 模板（manifest 对齐 mys 格式、cmd 生命周期脚本、统一网关 iframe 入口、config、图标）。
+   - 新增 `scripts/build-fpk.mjs`：下载 Linux x64 原生依赖（npmmirror 的 `better-sqlite3` Node 22 预编译包、`sherpa-onnx-linux-x64`）、装配暂存目录、调用 fnpack `build --nosign`（Windows 优先用 WSL 的 Linux 版 fnpack）。
+   - 新增 `scripts/fix-fnos-fpk.py`：参照 mys `tools/fix_fnos_fpk.py` 把 `cmd/*` 与目录设为 0755、其余文件 0644、manifest 转 LF 并写入 `checksum=md5(app.tgz)`，支持 `--check` 校验。
+   - 输出 `dist-fpk/zxstudy.fpk`；在 WSL 的 Linux Node 22 中按 `cmd/main` 环境模拟安装、启动 Unix Socket 网关服务并验证接口、原生模块与静态页面；对照 mys 参考包校验权限、属主、结构与 manifest。
 
 7. **文档与收尾**
    - README 增补 fnOS/Web 运行与打包说明；`.gitignore` 忽略 `out-server/`、`dist-fpk/`、`.data-web/` 等。

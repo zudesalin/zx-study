@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * 构建飞牛 fnOS 原生 fpk 安装包（x86_64，本地调试包，不签名）。
- * 流程：构建渲染层与服务端 → 准备 Linux x64 原生依赖 → 装配暂存目录 → 调用 fnpack 打包。
+ * 流程：构建渲染层与服务端 → 准备 Linux x64 原生依赖 → 装配暂存目录 → fnpack 打包
+ *       → 规范化 tar 权限/属主/换行/manifest checksum。
+ * Windows 上优先用 WSL 里的 Linux 版 fnpack 打包；可用 FNPACK_USE_WSL=0 或 FNPACK_BIN 覆盖。
  * 用法：npm run fpk:build [-- --skip-build]
  */
 import { spawnSync } from 'node:child_process'
@@ -21,7 +23,8 @@ const distDir = join(root, 'dist-fpk')
 const APP_NAME = 'zxstudy'
 const outFile = join(distDir, `${APP_NAME}.fpk`)
 const fnpackDir = join(root, '.tmp', 'fnpack')
-const fnpackBin =
+const linuxFnpackBin = join(fnpackDir, 'fnpack')
+const hostFnpackBin =
   process.env.FNPACK_BIN ||
   join(fnpackDir, process.platform === 'win32' ? 'fnpack.exe' : 'fnpack')
 
@@ -200,17 +203,58 @@ async function stageApp(stageAppDir, pkg) {
   await mkdir(join(stageDir, 'wizard'), { recursive: true })
 }
 
+async function ensureLinuxFnpack() {
+  if (existsSync(linuxFnpackBin) && (await stat(linuxFnpackBin)).size > 1024) return
+  await mkdir(fnpackDir, { recursive: true })
+  await download(
+    `https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64`,
+    linuxFnpackBin,
+    `fnpack ${FNPACK_VERSION}（Linux x86_64）`
+  )
+}
+
 async function ensureFnpack() {
-  if (existsSync(fnpackBin)) return
+  if (existsSync(hostFnpackBin)) return
   if (process.platform !== 'win32') {
     throw new Error('未找到 fnpack，请安装 fnpack 或通过 FNPACK_BIN 指定路径')
   }
   await mkdir(fnpackDir, { recursive: true })
   await download(
     `https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-windows-amd64`,
-    fnpackBin,
+    hostFnpackBin,
     `fnpack ${FNPACK_VERSION}`
   )
+}
+
+function canUseWsl() {
+  if (process.platform !== 'win32' || process.env.FNPACK_USE_WSL === '0') return false
+  if (process.env.FNPACK_BIN) return false
+  const probe = spawnSync('wsl.exe', ['-e', 'bash', '-c', 'true'], { stdio: 'ignore' })
+  return !probe.error && probe.status === 0
+}
+
+function toWslPath(file) {
+  const match = /^([A-Za-z]):[\\/](.*)$/.exec(file)
+  if (!match) return file.replace(/\\/g, '/')
+  return `/mnt/${match[1].toLowerCase()}/${match[2].replace(/\\/g, '/')}`
+}
+
+function shellQuote(value) {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+function findPython() {
+  const candidates = [
+    process.env.PYTHON,
+    process.platform === 'win32' ? 'python' : 'python3',
+    'python3',
+    'python'
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ['--version'], { stdio: 'ignore' })
+    if (!probe.error && probe.status === 0) return candidate
+  }
+  throw new Error('需要 Python 3 来规范化 fpk 归档，请安装 python3 或设置 PYTHON')
 }
 
 // Windows 检出可能把模板文本转成 CRLF，打包前统一为 LF，避免 Linux 上执行脚本失败
@@ -236,10 +280,21 @@ async function normalizeTemplateLineEndings() {
 }
 
 async function pack() {
-  await ensureFnpack()
   await mkdir(distDir, { recursive: true })
   await rm(outFile, { force: true })
-  run(fnpackBin, ['build', '--nosign', '--directory', stageDir], { cwd: distDir })
+  if (canUseWsl()) {
+    // Linux 版 fnpack 保留 WSL 当前用户的属主信息，与参考的 mys 包一致
+    await ensureLinuxFnpack()
+    console.log('[fpk] 使用 WSL 中的 Linux 版 fnpack 打包...')
+    const script =
+      `chmod +x ${shellQuote(toWslPath(linuxFnpackBin))} && ` +
+      `cd ${shellQuote(toWslPath(distDir))} && ` +
+      `${shellQuote(toWslPath(linuxFnpackBin))} build --nosign --directory ${shellQuote(toWslPath(stageDir))}`
+    run('wsl.exe', ['-e', 'bash', '-c', script])
+  } else {
+    await ensureFnpack()
+    run(hostFnpackBin, ['build', '--nosign', '--directory', stageDir], { cwd: distDir })
+  }
 
   const candidates = [
     join(distDir, `${APP_NAME}.fpk`),
@@ -252,6 +307,13 @@ async function pack() {
   if (!produced) throw new Error(`fnpack 已完成但未找到生成的 ${APP_NAME}.fpk`)
   await cp(produced, outFile)
   await rm(produced, { force: true })
+}
+
+async function normalizeFpk() {
+  const python = findPython()
+  const script = join(root, 'scripts', 'fix-fnos-fpk.py')
+  console.log('[fpk] 规范化归档权限、属主、换行与 manifest checksum...')
+  run(python, [script, outFile])
 }
 
 async function main() {
@@ -273,11 +335,11 @@ async function main() {
   await mkdir(dirname(stageDir), { recursive: true })
   await cp(templateDir, stageDir, { recursive: true })
 
-  // 版本号以 package.json 为准，staging 内同步写回 manifest
+  // 版本号以 package.json 为准，staging 内同步写回 manifest（保持与 mys 一致的对齐格式）
   const manifestPath = join(stageDir, 'manifest')
   let manifest = await readFile(manifestPath, 'utf8')
   if (/^version\s*=/m.test(manifest)) {
-    manifest = manifest.replace(/^version\s*=.*$/m, `version=${pkg.version}`)
+    manifest = manifest.replace(/^version\s*=.*$/m, `${'version'.padEnd(21)} = ${pkg.version}`)
   }
   await writeFile(manifestPath, manifest, 'utf8')
   await normalizeTemplateLineEndings()
@@ -287,6 +349,7 @@ async function main() {
 
   console.log('[fpk] 调用 fnpack 打包...')
   await pack()
+  await normalizeFpk()
 
   const info = await stat(outFile)
   console.log(

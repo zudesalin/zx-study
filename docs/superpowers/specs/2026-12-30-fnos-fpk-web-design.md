@@ -33,7 +33,7 @@
 
 - `electron/ipc.ts` 不再 import `ipcMain`：`registerIpcHandlers(bind)` 接收 `(channel, wireHandler) => void`，`handle()` 继续完成参数校验、成功信封 `{code:200,message:'成功',data}` 与错误映射（ValidationError → 400，其余 → 500）。
 - Electron 适配器在 `main.ts`：`ipcMain.handle(channel, (_e, payload) => handler(payload ?? {}))`。
-- 服务端适配器：`Map<channel, wireHandler>`，`POST /api/invoke` 查表调用；非法通道返回 403 信封。
+- 服务端适配器：`Map<channel, wireHandler>`，`POST /api/invoke` 查表调用；非法通道返回 403 信封。注册表与静态路由同时支持飞牛统一网关前缀（`/app/zxstudy`），剥离前缀后按根路径处理。
 
 ### 3. 打印服务桥接
 
@@ -44,16 +44,16 @@
 
 ### 4. Node HTTP 服务（`server/`）
 
-- 入口 `server/index.ts`：初始化平台层、注册 Web 打印服务与全部 IPC 通道、`initDb()`，监听 `STUDY_HOST`（默认 `0.0.0.0`）与 `STUDY_PORT`（默认 `3867`），SIGTERM/SIGINT 优雅关闭数据库。
-- 路由：
+- 入口 `server/index.ts`：初始化平台层、注册 Web 打印服务与全部 IPC 通道、`initDb()`；本地/TCP 模式监听 `STUDY_HOST`（默认 `0.0.0.0`）与 `STUDY_PORT`（默认 `3867`），fnOS 模式监听 `STUDY_SOCKET`（`SOCKET_PATH`，默认 `${TRIM_APPDEST}/app.sock`）并剥离 `STUDY_GATEWAY_PREFIX`（`GATEWAY_PREFIX`，默认 `/app/zxstudy`）；SIGTERM/SIGINT 优雅关闭数据库并清理 Socket。
+- 路由（前缀剥离后）：
   - `POST /api/invoke`：`{channel, payload}` → IPC 信封；JSON 上限 64MB（ASR 音频、导入数据）。
   - `GET /api/health`：`{ok, version}`。
-  - 其余 GET：托管 `STUDY_RENDERER_DIR`（`out/renderer`）静态文件，防目录穿越，带 hash 的 `/assets/*` 长缓存，`index.html` 不缓存。
+  - 其余 GET：托管 `STUDY_RENDERER_DIR`（`out/renderer`）静态文件，防目录穿越，带 hash 的 `/assets/*` 长缓存，`index.html` 不缓存；不带尾斜杠的网关前缀 302 到带斜杠地址，保证相对资源与 API 路径可用。
 - 构建：esbuild 打成单文件 CJS，`better-sqlite3` 与 `sherpa-onnx-node` external。
 
 ### 5. 渲染层 Web 适配
 
-- `src/api/client.ts`：无 `window.studyAPI` 时改用 `fetch('/api/invoke')`；导出 `isDesktop` 供界面分支使用。
+- `src/api/client.ts`：无 `window.studyAPI` 时改用相对路径 `fetch('api/invoke')`，兼容统一网关前缀与本地根路径；导出 `isDesktop` 供界面分支使用。
 - Web 打印流程：`PrintDialog` 的预览/保存 PDF/直接打印统一改为“新建打印任务（`print:preview` 得到 token）→ 新标签打开 `#/print?token=...`”；`PrintView` 在 Web 模式下不请求分页预览，提供“打印 / 另存为 PDF”按钮调用 `window.print()`，`autoprint=1` 时自动弹出打印；`print:ready` 记为作品集。`PaperEditorView` 批量导出在 Web 模式禁用并提示。
 - 标题栏窗口按钮仅在 Electron 显示（`window.studyAPI?.window` 存在时）；Web 模式增加移动端菜单按钮。
 - `index.html` 增加 `viewport-fit=cover`。
@@ -70,18 +70,18 @@
 
 ```
 fpk/zxstudy/
-├─ manifest            # appname=zxstudy, version, platform=x86, service_port=3867,
+├─ manifest            # appname=zxstudy, version, platform=x86, 对齐格式同 mys；
 │                      # install_dep_apps=nodejs_v22, desktop_uidir=ui, desktop_applaunchname=zxstudy.main
 ├─ ICON.PNG / ICON_256.PNG
 ├─ config/privilege    # run-as=package, username/groupname=zxstudy
 ├─ config/resource     # {}
-├─ cmd/                # main(start/stop/status) + install/upgrade/uninstall/config 钩子
-├─ app/ui/config       # 桌面入口 zxstudy.main, type=url, port=3867, url=/
+├─ cmd/                # main(start/stop/status，含僵尸进程检测与就绪等待) + install/upgrade/uninstall/config 钩子
+├─ app/ui/config       # 桌面入口 zxstudy.main, type=iframe, gatewayPrefix=/app/zxstudy, gatewaySocket=app.sock, url=/app/zxstudy
 └─ app/ui/images/icon_64.png, icon_256.png
 ```
 
-- 构建脚本 `scripts/build-fpk.mjs`：`electron-vite build` 产物 + esbuild 服务端 bundle + Docker（`node:22-bookworm-slim`）安装 Linux x64 `better-sqlite3` + 复制 `build/bank.db`、`build/audio`、`hanzi-writer-data`、可选 `build/asr`，装配到临时暂存目录，调用 `fnpack build --nosign` 生成 `dist-fpk/zxstudy.fpk`。
-- `cmd/main` 启动：`export PATH=/var/apps/nodejs_v22/target/bin:$PATH`，`node "$TRIM_APPDEST/server.cjs"`，`STUDY_DATA_DIR="$TRIM_PKGVAR"`，`STUDY_RESOURCES_DIR="$TRIM_APPDEST"`，`STUDY_RENDERER_DIR="$TRIM_APPDEST/renderer"`，`STUDY_PORT="$TRIM_SERVICE_PORT"`，日志写 `$TRIM_PKGVAR/app.log`，PID 写 `$TRIM_PKGVAR/app.pid`；`status` 依据 PID 存活返回 0/3。
+- 构建脚本 `scripts/build-fpk.mjs`：`electron-vite build` 产物 + esbuild 服务端 bundle + 下载 Linux x64 `better-sqlite3`/`sherpa-onnx-linux-x64` + 复制 `build/bank.db`、`build/audio`、`hanzi-writer-data`、可选 `build/asr`，装配到临时暂存目录，调用 `fnpack build --nosign`（Windows 优先用 WSL 的 Linux 版）生成 `dist-fpk/zxstudy.fpk`，再由 `scripts/fix-fnos-fpk.py` 统一归档权限/换行并刷新 manifest `checksum`（md5(app.tgz)）。
+- `cmd/main` 启动：`export PATH=/var/apps/nodejs_v22/target/bin:$PATH`，解析 `/var/apps/nodejs_v22/target/bin/node` 或 PATH 中的 `node`，启动 `node "$TRIM_APPDEST/server.cjs"`，传入 `STUDY_DATA_DIR="$TRIM_PKGVAR"`、`STUDY_RESOURCES_DIR="$TRIM_APPDEST"`、`STUDY_RENDERER_DIR="$TRIM_APPDEST/renderer"`、`SOCKET_PATH="$TRIM_APPDEST/app.sock"`、`GATEWAY_PREFIX="/app/zxstudy"`；等待 Socket 就绪，失败时把日志尾部写入 `$TRIM_TEMP_LOGFILE`；日志写 `$TRIM_PKGVAR/app.log`，PID 写 `$TRIM_PKGVAR/app.pid`；`status` 依据 PID 存活返回 0/3。
 
 ## 风险与限制
 
