@@ -300,7 +300,7 @@
             <template v-else>
               <strong>把视频拖到这里，或点击选择文件</strong>
               <br />
-              <span class="drop-sub">支持 MP4（H.264/AAC）与 WebM，单个文件最大 {{ maxSizeText }}</span>
+              <span class="drop-sub">支持 MP4、MOV、M4V、WebM，单个文件最大 {{ maxSizeText }}</span>
             </template>
             <button type="button" class="btn pick-btn" @click.stop="openFilePicker">
               {{ selectedFile ? '更换视频文件' : '选择视频文件' }}
@@ -311,9 +311,10 @@
             ref="fileInput"
             type="file"
             class="file-hidden"
-            accept=".mp4,.webm,video/mp4,video/webm"
+            accept="video/*"
             @change="onFileChange"
           />
+          <p v-if="selectedFormatNote" class="hint format-note">{{ selectedFormatNote }}</p>
           <p v-if="fileError" class="form-error" role="alert">{{ fileError }}</p>
         </div>
 
@@ -477,7 +478,13 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import Dialog from 'primevue/dialog'
 import { isDesktop, uploadVideoFile, videoApi } from '@/api'
-import { formatVideoSize, formatLimitText, readVideoDuration, validateClientVideoFile } from '@/utils/video'
+import {
+  formatVideoSize,
+  formatLimitText,
+  readVideoDuration,
+  resolveClientVideoExtension,
+  validateClientVideoFile
+} from '@/utils/video'
 import {
   formatVideoDuration,
   VIDEO_TERM_LABELS,
@@ -504,13 +511,9 @@ function msg(error: unknown, fallback = '操作失败'): string {
 }
 
 function trace(step: string, detail?: unknown): void {
-  if (detail === undefined) {
-    console.info(`[video-admin] ${step}`)
-  } else if (typeof detail === 'string') {
-    console.info(`[video-admin] ${step} ${detail}`)
-  } else {
-    console.info(`[video-admin] ${step}`, detail)
-  }
+  const suffix =
+    detail === undefined ? '' : ` ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`
+  console.info(`[video-admin] ${step}${suffix}`)
 }
 
 function traceError(step: string, error: unknown): string {
@@ -560,6 +563,16 @@ const notice = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 let noticeTimer: number | undefined
 
 const maxSizeText = computed(() => formatLimitText(config.value?.maxBytes ?? 2048 * 1024 * 1024))
+
+const selectedFormatNote = computed(() => {
+  const file = selectedFile.value
+  if (!file) return ''
+  const format = resolveClientVideoExtension(file)
+  if (format === 'mov' || format === 'm4v') {
+    return `已选择 ${format.toUpperCase()} 视频：能播放的设备会直接播放；若学生端提示无法播放（常见于 HEVC 编码），请在手机相册中导出为 MP4 后重新上传。`
+  }
+  return ''
+})
 
 const scanSummary = computed(() => {
   const result = lastScan.value
@@ -813,8 +826,14 @@ function openFilePicker(): void {
   }
   // 选择前清空值，保证再次选择同一个文件也能触发 change
   input.value = ''
-  trace('点击选择视频文件')
-  input.click()
+  trace('点击选择视频文件', { page: window.location.pathname })
+  try {
+    input.click()
+  } catch (error) {
+    const message = traceError('打开文件选择器失败', error)
+    fileError.value = `无法打开文件选择器：${message}`
+    formError.value = fileError.value
+  }
 }
 
 async function pickFile(file: File | null): Promise<void> {
@@ -823,7 +842,10 @@ async function pickFile(file: File | null): Promise<void> {
   formError.value = ''
   if (!file) {
     selectedFile.value = null
-    trace('文件选择器未返回文件')
+    const message = '未获取到视频文件，请重新选择；若手机无法选择相册视频，请先导出为 MP4。'
+    fileError.value = message
+    formError.value = message
+    traceError('文件选择器未返回文件', new Error(message))
     return
   }
   trace('已选择文件', { name: file.name, size: file.size, type: file.type })
@@ -851,8 +873,23 @@ async function pickFile(file: File | null): Promise<void> {
 
 function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0] ?? null
-  trace('文件选择 change 事件', { count: input.files?.length ?? 0, name: file?.name ?? '' })
+  const files = input.files
+  const file = files && files.length > 0 ? files[0] : null
+  trace('文件选择 change 事件', {
+    count: files?.length ?? 0,
+    name: file?.name ?? '',
+    size: file?.size ?? 0,
+    type: file?.type ?? ''
+  })
+  if (!file) {
+    selectedFile.value = null
+    const message =
+      '未获取到视频文件，请重新点击“选择视频文件”。iPhone 可在相册中先点“存储为文件”或导出为 MP4 后再选择。'
+    fileError.value = message
+    formError.value = message
+    traceError('文件选择为空', new Error(message))
+    return
+  }
   void pickFile(file)
 }
 
@@ -1813,9 +1850,29 @@ onBeforeUnmount(() => {
   color: var(--ink-faint);
 }
 
-/* 恢复 0.1.5 隐藏 input + 可见按钮触发 click 的方式：飞牛手机端 WebView 里原生 file input 透明覆盖点不动 */
+/*
+ * 视觉隐藏但仍参与渲染的 file input（不用 display:none）：
+ * iOS Safari 对 display:none 的 input.click() 兼容性差，飞牛手机端 WebView 又不响应透明覆盖 input 的点击，
+ * 因此由可见按钮/虚线区域调用 input.click()，input 自身保持可被浏览器激活。
+ */
 .file-hidden {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.format-note {
+  color: var(--ink-soft);
+  line-height: 1.6;
 }
 
 .form-grid {

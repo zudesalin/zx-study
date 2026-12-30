@@ -255,6 +255,12 @@ function onEnded(): void {
 }
 
 function onVideoError(): void {
+  const code = videoEl.value?.error?.code
+  if (code === 3 || code === 4) {
+    playbackError.value =
+      '视频播放失败：当前设备不支持该视频格式或编码（MOV/HEVC 常见）。请联系家长在手机相册中把视频导出为 MP4（H.264/AAC）后重新上传。'
+    return
+  }
   playbackError.value = '视频播放失败，请稍后重试或联系家长检查文件'
 }
 

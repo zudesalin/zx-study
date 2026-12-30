@@ -1,6 +1,9 @@
-export type ClientVideoFormat = 'mp4' | 'webm'
+export type ClientVideoFormat = 'mp4' | 'mov' | 'm4v' | 'webm'
 
-export function detectClientVideoFormat(bytes: Uint8Array): ClientVideoFormat | null {
+export const CLIENT_VIDEO_EXTENSIONS: ClientVideoFormat[] = ['mp4', 'mov', 'm4v', 'webm']
+
+/** 识别文件头容器：ISO BMFF（MP4/MOV/M4V 都是 ftyp）返回 mp4，WebM/MKV 返回 webm。 */
+export function detectClientVideoFormat(bytes: Uint8Array): 'mp4' | 'webm' | null {
   if (
     bytes.length >= 12 &&
     bytes[4] === 0x66 &&
@@ -20,6 +23,24 @@ export function detectClientVideoFormat(bytes: Uint8Array): ClientVideoFormat | 
     return 'webm'
   }
   return null
+}
+
+/**
+ * 得到受支持的视频扩展名：优先取文件名后缀；手机相册/内容提供器偶尔返回无后缀文件名，
+ * 此时按浏览器给出的 MIME 类型推断（如 video/quicktime → mov）。
+ */
+export function resolveClientVideoExtension(file: Pick<File, 'name' | 'type'>): ClientVideoFormat | null {
+  const ext = getFileExt(file.name)
+  if (ext) return (CLIENT_VIDEO_EXTENSIONS as string[]).includes(ext) ? (ext as ClientVideoFormat) : null
+  const mime = String(file.type || '').toLowerCase().split(';')[0].trim()
+  const byMime: Record<string, ClientVideoFormat> = {
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'video/x-m4v': 'm4v',
+    'video/m4v': 'm4v',
+    'video/webm': 'webm'
+  }
+  return byMime[mime] ?? null
 }
 
 export function formatLimitText(maxBytes: number): string {
@@ -58,9 +79,13 @@ export async function validateClientVideoFile(
   if (file.size > maxBytes) {
     throw new Error(`视频文件过大，单个文件不能超过 ${formatLimitText(maxBytes)}`)
   }
-  const ext = getFileExt(file.name)
-  if (ext !== 'mp4' && ext !== 'webm') {
-    throw new Error('仅支持 MP4（H.264/AAC）或 WebM 格式的视频')
+  const ext = resolveClientVideoExtension(file)
+  if (!ext) {
+    const rawExt = getFileExt(file.name)
+    const label = rawExt ? `.${rawExt}` : file.type || '未知类型'
+    throw new Error(
+      `不支持的文件类型（${label}），仅支持 MP4、MOV、M4V、WebM 视频；请在手机相册中导出为 MP4 后再试`
+    )
   }
   let header: Uint8Array
   try {
@@ -69,10 +94,11 @@ export async function validateClientVideoFile(
     throw new Error('读取视频文件失败，请重新选择', { cause: error })
   }
   const detected = detectClientVideoFormat(header)
-  if (!detected || detected !== ext) {
-    throw new Error('文件内容与扩展名不符，请上传真实的 MP4 或 WebM 视频')
+  const isWebm = ext === 'webm'
+  if (!detected || (detected === 'webm') !== isWebm) {
+    throw new Error('文件内容与扩展名不符，请上传真实的 MP4、MOV、M4V 或 WebM 视频')
   }
-  return detected
+  return ext
 }
 
 export function formatVideoSize(bytes: number): string {

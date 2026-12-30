@@ -32,9 +32,8 @@ export function commitImportedVideo(videoId: number, source: ImportedVideoSource
     if (video.hasFile) throw new ValidationError('该视频已有文件，如需更换请先删除原文件')
     const originalName = sanitizeOriginalName(source.originalName)
     const ext = getFileExtension(originalName)
-    validateVideoFileHeader(ext, source.header)
+    const format = validateVideoFileHeader(ext, source.header)
     validateVideoSize(source.sizeBytes)
-    const format = ext === 'webm' ? 'webm' : 'mp4'
     ensureVideoDirs()
     const fileName = createVideoFileName(format)
     const finalPath = videoFilePath(fileName)

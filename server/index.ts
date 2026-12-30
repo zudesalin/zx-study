@@ -23,6 +23,7 @@ import {
   formatVideoLimit,
   getFileExtension,
   getVideoUploadConfig,
+  isSupportedVideoExtension,
   openVideoStream,
   removeFileQuietly,
   sanitizeOriginalName
@@ -268,9 +269,9 @@ async function handleVideoApi(
     }
     const originalName = sanitizeOriginalName(query.get('filename') || 'video')
     const ext = getFileExtension(originalName)
-    if (ext !== 'mp4' && ext !== 'webm') {
+    if (!isSupportedVideoExtension(ext)) {
       logUpload(`拒绝上传，格式不支持 method=${method} id=${id} filename=${originalName}`)
-      sendJson(res, 400, { code: 400, message: '仅支持 MP4（H.264/AAC）或 WebM 格式的视频' })
+      sendJson(res, 400, { code: 400, message: '仅支持 MP4、MOV、M4V 或 WebM 格式的视频' })
       req.resume()
       return
     }

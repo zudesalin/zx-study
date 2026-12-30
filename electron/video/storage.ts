@@ -25,7 +25,7 @@ export interface VideoUploadConfig {
   acceptMimeTypes: string[]
 }
 
-export type VideoFormat = 'mp4' | 'webm'
+export type VideoFormat = 'mp4' | 'mov' | 'm4v' | 'webm'
 
 export interface ByteRange {
   start: number
@@ -81,7 +81,7 @@ export function ensureVideoDirs(): void {
   mkdirSync(getVideosTmpDir(), { recursive: true })
 }
 
-const FILE_NAME_PATTERN = /^[0-9a-f-]+\.(mp4|webm)$/i
+const FILE_NAME_PATTERN = /^[0-9a-f-]+\.(mp4|mov|m4v|webm)$/i
 
 export function videoFilePath(fileName: string): string {
   if (!FILE_NAME_PATTERN.test(fileName)) {
@@ -125,19 +125,24 @@ export function detectVideoFormat(header: Buffer): VideoFormat | null {
   return null
 }
 
+export function isSupportedVideoExtension(extension: string | undefined | null): boolean {
+  return VIDEO_ACCEPT_EXTENSIONS.includes(String(extension ?? '').toLowerCase())
+}
+
 export function validateVideoFileHeader(
   extension: string | undefined | null,
   header: Buffer
 ): VideoFormat {
   const ext = String(extension ?? '').toLowerCase()
   if (!VIDEO_ACCEPT_EXTENSIONS.includes(ext)) {
-    throw new Error('仅支持 MP4（H.264/AAC）或 WebM 格式的视频')
+    throw new Error('仅支持 MP4、MOV、M4V 或 WebM 格式的视频')
   }
   const detected = detectVideoFormat(header)
-  if (!detected || detected !== ext) {
-    throw new Error('文件内容与扩展名不符，请上传真实的 MP4 或 WebM 视频')
+  const isWebm = ext === 'webm'
+  if (!detected || (detected === 'webm') !== isWebm) {
+    throw new Error('文件内容与扩展名不符，请上传真实的 MP4、MOV、M4V 或 WebM 视频')
   }
-  return detected
+  return ext as VideoFormat
 }
 
 export function validateVideoSize(sizeBytes: number, maxBytes?: number): void {
@@ -151,7 +156,15 @@ export function validateVideoSize(sizeBytes: number, maxBytes?: number): void {
 }
 
 export function mimeTypeForFormat(format: VideoFormat): string {
-  return format === 'webm' ? 'video/webm' : 'video/mp4'
+  if (format === 'webm') return 'video/webm'
+  if (format === 'mov') return 'video/quicktime'
+  if (format === 'm4v') return 'video/x-m4v'
+  return 'video/mp4'
+}
+
+export function mimeTypeForExtension(extension: string | undefined | null): string {
+  const ext = String(extension ?? '').replace(/^\./, '').toLowerCase()
+  return isSupportedVideoExtension(ext) ? mimeTypeForFormat(ext as VideoFormat) : 'video/mp4'
 }
 
 export function readFileHeader(filePath: string, length = 16): Buffer {

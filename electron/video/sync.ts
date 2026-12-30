@@ -9,7 +9,7 @@ import {
   updateScannedVideo
 } from '../db/repositories/video.repo'
 import { describeExternalPathError, validateExternalVideoPath } from './source'
-import { getFileExtension, mimeTypeForFormat } from './storage'
+import { getFileExtension, isSupportedVideoExtension, mimeTypeForFormat } from './storage'
 import type {
   VideoScanIgnored,
   VideoScanMissing,
@@ -305,8 +305,8 @@ export function scanVideoRootDirs(): VideoScanResult {
             }
             if (!fileEntry.isFile()) continue
             const ext = getFileExtension(fileEntry.name)
-            if (ext !== 'mp4' && ext !== 'webm') {
-              ignored.push({ path: filePath, reason: '不支持的格式：仅支持 MP4 或 WebM 视频' })
+            if (!isSupportedVideoExtension(ext)) {
+              ignored.push({ path: filePath, reason: '不支持的格式：仅支持 MP4、MOV、M4V 或 WebM 视频' })
               continue
             }
             let validated

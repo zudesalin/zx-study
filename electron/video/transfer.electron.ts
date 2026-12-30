@@ -5,6 +5,7 @@ import { commitImportedVideo } from './importer'
 import {
   createTempVideoPath,
   getFileExtension,
+  isSupportedVideoExtension,
   readFileHeader,
   removeFileQuietly,
   sanitizeOriginalName,
@@ -26,8 +27,8 @@ export function createElectronVideoTransferService(): VideoTransferService {
       if (video.hasFile) throw new ValidationError('该视频已有文件，如需更换请先删除原文件')
       const originalName = sanitizeOriginalName(raw)
       const ext = getFileExtension(originalName)
-      if (ext !== 'mp4' && ext !== 'webm') {
-        throw new ValidationError('仅支持 MP4（H.264/AAC）或 WebM 格式的视频')
+      if (!isSupportedVideoExtension(ext)) {
+        throw new ValidationError('仅支持 MP4、MOV、M4V 或 WebM 格式的视频')
       }
       let info
       try {

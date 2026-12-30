@@ -12,6 +12,8 @@ import {
   detectVideoFormat,
   getVideoUploadConfig,
   getVideosDir,
+  mimeTypeForExtension,
+  mimeTypeForFormat,
   parseRangeHeader,
   validateVideoFileHeader
 } from '../electron/video/storage'
@@ -48,7 +50,12 @@ import {
 } from '../electron/video/sync'
 import { resetPlayTokensForTests, issuePlayToken, verifyPlayToken } from '../electron/video/play-token'
 import { resolveApiPath } from '../src/utils/api-url'
-import { detectClientVideoFormat, getFileExt } from '../src/utils/video'
+import {
+  detectClientVideoFormat,
+  getFileExt,
+  resolveClientVideoExtension,
+  validateClientVideoFile
+} from '../src/utils/video'
 
 const root = join(__dirname, '..')
 const dataDir = mkdtempSync(join(tmpdir(), 'zx-video-test-'))
@@ -68,6 +75,12 @@ function mp4Header(): Buffer {
 function webmHeader(): Buffer {
   const buf = Buffer.alloc(32, 0)
   Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).copy(buf, 0)
+  return buf
+}
+function movHeader(): Buffer {
+  const buf = Buffer.alloc(32, 0)
+  buf.writeUInt32BE(20, 0)
+  buf.write('ftypqt  ', 4, 'latin1')
   return buf
 }
 
@@ -123,10 +136,43 @@ test('detectVideoFormat 识别 MP4 / WebM 魔数', () => {
 test('validateVideoFileHeader 校验扩展名与魔数一致，并给出中文错误', () => {
   assert.equal(validateVideoFileHeader('mp4', mp4Header()), 'mp4')
   assert.equal(validateVideoFileHeader('webm', webmHeader()), 'webm')
+  assert.equal(validateVideoFileHeader('mov', movHeader()), 'mov')
+  assert.equal(validateVideoFileHeader('M4V', mp4Header()), 'm4v')
+  assert.equal(mimeTypeForFormat('mov'), 'video/quicktime')
+  assert.equal(mimeTypeForFormat('m4v'), 'video/x-m4v')
+  assert.equal(mimeTypeForFormat('webm'), 'video/webm')
+  assert.equal(mimeTypeForExtension('.MOV'), 'video/quicktime')
+  assert.equal(mimeTypeForExtension('m4v'), 'video/x-m4v')
+  assert.equal(mimeTypeForExtension('bin'), 'video/mp4')
   assert.throws(() => validateVideoFileHeader('mp4', webmHeader()), /文件内容与扩展名不符/)
+  assert.throws(() => validateVideoFileHeader('webm', mp4Header()), /文件内容与扩展名不符/)
+  assert.throws(() => validateVideoFileHeader('mov', webmHeader()), /文件内容与扩展名不符/)
   assert.throws(() => validateVideoFileHeader('avi', mp4Header()), /仅支持 MP4/)
   assert.throws(() => validateVideoFileHeader('mp4', Buffer.from('plain')), /文件内容与扩展名不符/)
   assert.throws(() => validateVideoFileHeader(undefined, mp4Header()), /仅支持 MP4/)
+})
+
+test('客户端识别 MOV/M4V 扩展名与 MIME，并校验魔数', async () => {
+  assert.equal(resolveClientVideoExtension({ name: 'IMG_0001.MOV', type: 'video/quicktime' }), 'mov')
+  assert.equal(resolveClientVideoExtension({ name: 'clip.m4v', type: '' }), 'm4v')
+  assert.equal(resolveClientVideoExtension({ name: 'noext', type: 'video/quicktime' }), 'mov')
+  assert.equal(resolveClientVideoExtension({ name: 'noext', type: 'video/mp4' }), 'mp4')
+  assert.equal(resolveClientVideoExtension({ name: 'bad.avi', type: 'video/mp4' }), null)
+  assert.equal(resolveClientVideoExtension({ name: 'bad.txt', type: 'text/plain' }), null)
+  const movFile = new File([movHeader()], 'IMG_0001.MOV', { type: 'video/quicktime' })
+  assert.equal(await validateClientVideoFile(movFile, 1024 * 1024), 'mov')
+  const m4vFile = new File([mp4Header()], 'clip.m4v', { type: 'video/x-m4v' })
+  assert.equal(await validateClientVideoFile(m4vFile, 1024 * 1024), 'm4v')
+  const noExtMov = new File([movHeader()], 'video', { type: 'video/quicktime' })
+  assert.equal(await validateClientVideoFile(noExtMov, 1024 * 1024), 'mov')
+  await assert.rejects(
+    () => validateClientVideoFile(new File(['hello'], 'note.txt', { type: 'text/plain' }), 1024),
+    /不支持的文件类型/
+  )
+  await assert.rejects(
+    () => validateClientVideoFile(new File(['not video'], 'fake.mov', { type: 'video/quicktime' }), 1024),
+    /文件内容与扩展名不符/
+  )
 })
 
 test('getVideoUploadConfig 默认 2GB 且支持环境变量调整', () => {
@@ -371,6 +417,37 @@ test('commitImportedVideo 校验魔数、移入 videos 目录并更新记录', (
   assert.equal(readFileSync(join(getVideosDir(), stored.file_name)).length, 39)
 })
 
+test('commitImportedVideo 支持 iPhone MOV 并保存 video/quicktime', () => {
+  cleanDb()
+  const v = makeVideo()
+  const tmpDir = join(getVideosDir(), '.tmp')
+  mkdirSync(tmpDir, { recursive: true })
+  const tempPath = join(tmpDir, 'mov-test.part')
+  writeFileSync(tempPath, Buffer.concat([movHeader(), Buffer.from('mov-payload')]))
+  const item = commitImportedVideo(v.id, {
+    tempPath,
+    originalName: 'IMG_0001.MOV',
+    sizeBytes: readFileSync(tempPath).length,
+    header: movHeader()
+  })
+  assert.equal(item.hasFile, true)
+  assert.equal(item.mimeType, 'video/quicktime')
+  assert.equal(item.originalName, 'IMG_0001.MOV')
+  const stored = getDb()
+    .prepare('SELECT file_name, mime_type FROM video WHERE id = ?')
+    .get(v.id) as { file_name: string; mime_type: string }
+  assert.match(stored.file_name, /^[0-9a-f-]+\.mov$/)
+  assert.equal(stored.mime_type, 'video/quicktime')
+  assert.equal(existsSync(join(getVideosDir(), stored.file_name)), true)
+  const resolved = resolveVideoSource({
+    sourceType: 'file',
+    fileName: stored.file_name,
+    externalPath: null,
+    mimeType: stored.mime_type
+  })
+  assert.equal(resolved.mimeType, 'video/quicktime')
+})
+
 test('commitImportedVideo 拒绝扩展名与魔数不符并清理临时文件', () => {
   cleanDb()
   const v = makeVideo()
@@ -433,6 +510,8 @@ test('validateExternalVideoPath 校验绝对路径、存在性、普通文件、
     writeFileSync(good, Buffer.concat([mp4Header(), Buffer.from('data')]))
     const fake = join(dir, 'fake.mp4')
     writeFileSync(fake, webmHeader())
+    const movPath = join(dir, 'IMG_0002.MOV')
+    writeFileSync(movPath, Buffer.concat([movHeader(), Buffer.from('movdata')]))
     const txt = join(dir, 'note.txt')
     writeFileSync(txt, 'hello')
     assert.throws(() => validateExternalVideoPath('relative/a.mp4'), /绝对路径/)
@@ -445,6 +524,16 @@ test('validateExternalVideoPath 校验绝对路径、存在性、普通文件、
     assert.equal(ok.mimeType, 'video/mp4')
     assert.equal(ok.sizeBytes, 36)
     assert.equal(ok.originalName, '数学 三年级.mp4')
+    const movOk = validateExternalVideoPath(movPath)
+    assert.equal(movOk.format, 'mov')
+    assert.equal(movOk.mimeType, 'video/quicktime')
+    const movResolved = resolveVideoSource({
+      sourceType: 'path',
+      fileName: null,
+      externalPath: movPath,
+      mimeType: null
+    })
+    assert.equal(movResolved.mimeType, 'video/quicktime')
 
     const video = makeVideo()
     getDb()

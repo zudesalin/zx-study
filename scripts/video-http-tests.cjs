@@ -24,6 +24,14 @@ function mp4(size) {
   return buf
 }
 
+function mov(size) {
+  const buf = Buffer.alloc(Math.max(size, 32), 0)
+  buf.writeUInt32BE(20, 0)
+  buf.write('ftypqt  ', 4, 'latin1')
+  for (let i = 32; i < buf.length; i += 1) buf[i] = i % 251
+  return buf
+}
+
 const server = spawn(process.execPath, [path.join(root, 'out-server', 'server.cjs')], {
   env: {
     ...process.env,
@@ -410,6 +418,57 @@ test('上传令牌可通过查询参数传递（兼容丢失自定义请求头�
   assert.equal(wrong.status, 401)
   const removed = await invoke('video:admin-delete', { token: context.token, id: created.data.id })
   assert.equal(removed.code, 200)
+})
+
+test('手机 MOV/M4V 视频可上传并按对应 MIME 播放，不支持扩展名明确拒绝', async () => {
+  const createdMov = await invoke('video:admin-create', {
+    token: context.token,
+    input: { title: 'MOV 上传测试', subjectId: 2, grade: 3, term: 'first', sort: 4 }
+  })
+  assert.equal(createdMov.code, 200)
+  const movPayload = mov(1800)
+  const uploadedMov = await upload(createdMov.data.id, 'IMG_0001.MOV', movPayload, context.token, {
+    method: 'POST'
+  })
+  assert.equal(uploadedMov.status, 200)
+  assert.equal(uploadedMov.json.code, 200)
+  assert.equal(uploadedMov.json.data.hasFile, true)
+  assert.equal(uploadedMov.json.data.mimeType, 'video/quicktime')
+  assert.equal(uploadedMov.json.data.originalName, 'IMG_0001.MOV')
+
+  const play = await invoke('video:play', { userId: context.userId, videoId: createdMov.data.id })
+  assert.equal(play.code, 200)
+  const stream = await fetch(`${base}/${play.data.src}`, { headers: { Range: 'bytes=0-15' } })
+  assert.equal(stream.status, 206)
+  assert.equal(stream.headers.get('content-type'), 'video/quicktime')
+  assert.equal((await stream.arrayBuffer()).byteLength, 16)
+
+  const createdM4v = await invoke('video:admin-create', {
+    token: context.token,
+    input: { title: 'M4V 上传测试', subjectId: 2, grade: 3, term: 'first', sort: 5 }
+  })
+  assert.equal(createdM4v.code, 200)
+  const uploadedM4v = await upload(createdM4v.data.id, 'clip.M4V', mp4(1400), context.token, {
+    method: 'POST'
+  })
+  assert.equal(uploadedM4v.status, 200)
+  assert.equal(uploadedM4v.json.data.mimeType, 'video/x-m4v')
+
+  const createdBad = await invoke('video:admin-create', {
+    token: context.token,
+    input: { title: 'AVI 拒绝测试', subjectId: 2, grade: 3, term: 'first', sort: 6 }
+  })
+  assert.equal(createdBad.code, 200)
+  const rejected = await upload(createdBad.data.id, 'clip.avi', mp4(800), context.token, {
+    method: 'POST'
+  })
+  assert.equal(rejected.status, 400)
+  assert.match(rejected.json.message, /仅支持 MP4/)
+
+  for (const id of [createdMov.data.id, createdM4v.data.id, createdBad.data.id]) {
+    const removed = await invoke('video:admin-delete', { token: context.token, id })
+    assert.equal(removed.code, 200)
+  }
 })
 
 test('统一网关前缀 /app/zxstudy 下静态页、invoke、POST 上传与播放均可用', async () => {

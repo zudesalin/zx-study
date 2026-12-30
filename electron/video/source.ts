@@ -2,6 +2,8 @@
 import { basename, isAbsolute } from 'node:path'
 import {
   getFileExtension,
+  isSupportedVideoExtension,
+  mimeTypeForExtension,
   mimeTypeForFormat,
   readFileHeader,
   validateVideoFileHeader,
@@ -54,8 +56,8 @@ export function validateExternalVideoPath(input: string): ValidatedVideoPath {
   }
   if (!stat.isFile()) throw new Error('该路径不是视频文件')
   const ext = getFileExtension(raw)
-  if (ext !== 'mp4' && ext !== 'webm') {
-    throw new Error('仅支持 MP4（H.264/AAC）或 WebM 格式的视频')
+  if (!isSupportedVideoExtension(ext)) {
+    throw new Error('仅支持 MP4、MOV、M4V 或 WebM 格式的视频')
   }
   validateVideoSize(stat.size)
   let header: Buffer
@@ -107,7 +109,7 @@ export function resolveVideoSource(video: VideoSourceRecord): {
     if (!stat.isFile()) throw new Error('引用的路径不是视频文件')
     return {
       filePath: target,
-      mimeType: video.mimeType || (getFileExtension(target) === 'webm' ? 'video/webm' : 'video/mp4')
+      mimeType: video.mimeType || mimeTypeForExtension(getFileExtension(target))
     }
   }
   if (!video.fileName) throw new Error('视频文件尚未上传')

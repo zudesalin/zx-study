@@ -10,8 +10,8 @@ export const VIDEO_TERM_LABELS: Record<VideoTerm, string> = {
 export const VIDEO_TERMS: VideoTerm[] = ['first', 'second']
 export const VIDEO_GRADES = [1, 2, 3, 4, 5, 6]
 export const DEFAULT_VIDEO_MAX_MB = 2048
-export const VIDEO_ACCEPT_EXTENSIONS = ['mp4', 'webm']
-export const VIDEO_ACCEPT_MIME_TYPES = ['video/mp4', 'video/webm']
+export const VIDEO_ACCEPT_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm']
+export const VIDEO_ACCEPT_MIME_TYPES = ['video/mp4', 'video/quicktime', 'video/x-m4v', 'video/webm']
 
 export interface VideoAdminItem {
   id: number
