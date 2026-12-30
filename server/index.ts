@@ -178,6 +178,12 @@ function logUpload(message: string): void {
   console.log(`[video-upload] ${new Date().toISOString()} ${message}`)
 }
 
+function logStream(message: string): void {
+  console.log(`[video-stream] ${new Date().toISOString()} ${message}`)
+}
+
+const streamLoggedTokens = new Set<string>()
+
 async function handleVideoApi(
   req: IncomingMessage,
   res: ServerResponse,
@@ -190,11 +196,13 @@ async function handleVideoApi(
     const id = Number(streamMatch[1])
     const token = query.get('t')
     if (!verifyPlayToken(token, id)) {
+      logStream(`拒绝播放：凭证无效或已过期 id=${id} method=${method}`)
       sendJson(res, 403, { code: 403, message: '播放凭证无效或已过期' })
       return
     }
     const record = getVideo(id)
     if (!record || record.status !== 'published' || record.missing) {
+      logStream(`拒绝播放：视频不存在或已下架 id=${id}`)
       sendJson(res, 404, { code: 404, message: '视频不存在或已下架' })
       return
     }
@@ -203,6 +211,7 @@ async function handleVideoApi(
       source = resolveVideoSource(record)
     } catch (error) {
       const message = error instanceof Error ? error.message : '视频不可用'
+      logStream(`拒绝播放：${message} id=${id}`)
       sendJson(res, /权限/.test(message) ? 403 : 404, { code: 404, message })
       return
     }
@@ -221,8 +230,21 @@ async function handleVideoApi(
       return
     }
     if (result.status === 404) {
+      logStream(`视频文件缺失 id=${id}`)
       sendJson(res, 404, { code: 404, message: '视频文件不存在' })
       return
+    }
+    const tokenKey = token ? String(token) : ''
+    const firstForToken = Boolean(tokenKey && !streamLoggedTokens.has(tokenKey))
+    if (firstForToken) {
+      if (streamLoggedTokens.size > 500) streamLoggedTokens.clear()
+      streamLoggedTokens.add(tokenKey)
+    }
+    if (firstForToken || (result.status !== 200 && result.status !== 206)) {
+      const userAgent = String(req.headers['user-agent'] ?? '').replace(/\s+/g, ' ').slice(0, 120)
+      logStream(
+        `响应 id=${id} method=${method} range=${JSON.stringify(String(req.headers.range ?? ''))} status=${result.status} type=${source.mimeType} ua=${JSON.stringify(userAgent)}`
+      )
     }
     res.writeHead(result.status, result.headers)
     if (method === 'HEAD' || !result.stream) {

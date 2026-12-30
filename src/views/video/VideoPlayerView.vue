@@ -27,11 +27,14 @@
             controls
             playsinline
             webkit-playsinline
+            x5-playsinline="true"
+            x5-video-player-type="h5-page"
             preload="metadata"
             @loadedmetadata="onLoadedMetadata"
             @timeupdate="onTimeUpdate"
             @pause="onPause"
             @ended="onEnded"
+            @stalled="onStalled"
             @error="onVideoError"
           />
         </div>
@@ -44,7 +47,10 @@
           <span>{{ durationText(info.video.durationSec) }}</span>
         </div>
 
-        <p v-if="playbackError" class="play-error">{{ playbackError }}</p>
+        <div v-if="playbackError" class="play-error-box" role="alert">
+          <p class="play-error">{{ playbackError }}</p>
+          <button type="button" class="btn-primary" @click="retryPlayback">重新加载视频</button>
+        </div>
 
         <div v-if="resumeHint" class="resume">
           <span>{{ resumeHint }}</span>
@@ -84,6 +90,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { videoApi } from '@/api'
 import { useAuthStore } from '@/stores/auth.store'
+import { resolvePlaybackSrc } from '@/utils/api-url'
+import {
+  describePlaybackError,
+  mediaErrorCodeName,
+  networkStateName,
+  readyStateName,
+  redactMediaUrl,
+  type PlaybackProbe
+} from '@/utils/video-playback'
 import { formatVideoDuration, VIDEO_TERM_LABELS, type VideoPlayInfo, type VideoSummary } from '@shared/video'
 
 const GRADE_LABELS = ['一年级', '二年级', '三年级', '四年级', '五年级', '六年级']
@@ -104,6 +119,7 @@ const resumeTarget = ref(0)
 const resumed = ref(false)
 const continued = ref(false)
 let lastSaveAt = 0
+let loadSeq = 0
 
 function gradeLabel(grade: number): string {
   return GRADE_LABELS[grade - 1] ?? `${grade} 年级`
@@ -140,6 +156,7 @@ const showContinue = computed<boolean>(
 )
 
 async function load(videoId: number): Promise<void> {
+  const seq = ++loadSeq
   const user = auth.currentUser
   if (!user) {
     loading.value = false
@@ -156,7 +173,18 @@ async function load(videoId: number): Promise<void> {
   lastSaveAt = 0
   try {
     const result = await videoApi.play(user.id, videoId)
-    info.value = result
+    if (seq !== loadSeq) return
+    const resolvedSrc = resolvePlaybackSrc(result.src, window.location.pathname)
+    info.value = { ...result, src: resolvedSrc }
+    console.info(
+      `[video-player] 开始加载视频 ${JSON.stringify({
+        videoId,
+        pagePath: window.location.pathname,
+        rawSrc: redactMediaUrl(result.src),
+        resolvedSrc: redactMediaUrl(resolvedSrc),
+        title: result.video.title
+      })}`
+    )
     initialPosition.value = result.video.positionSec
     initialCompleted.value = result.video.completed
     resumeTarget.value = result.video.completed ? 0 : Math.floor(result.video.positionSec)
@@ -171,9 +199,11 @@ async function load(videoId: number): Promise<void> {
       siblings.value = []
     }
   } catch (cause) {
+    if (seq !== loadSeq) return
+    console.error('[video-player] 获取播放信息失败', cause)
     error.value = cause instanceof Error ? cause.message : '加载视频失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -182,13 +212,30 @@ function reload(): void {
   if (Number.isInteger(id) && id > 0) void load(id)
 }
 
+function retryPlayback(): void {
+  playbackError.value = ''
+  reload()
+}
+
 function goBack(): void {
   void router.push('/videos')
 }
 
 function onLoadedMetadata(): void {
   const el = videoEl.value
-  if (!el || !info.value || resumed.value) return
+  if (!el) return
+  console.info(
+    `[video-player] 视频元数据已加载 ${JSON.stringify({
+      videoId: info.value?.video.id ?? null,
+      src: redactMediaUrl(el.currentSrc || info.value?.src || ''),
+      duration: Number.isFinite(el.duration) ? el.duration : null,
+      videoWidth: el.videoWidth,
+      videoHeight: el.videoHeight,
+      readyState: readyStateName(el.readyState),
+      networkState: networkStateName(el.networkState)
+    })}`
+  )
+  if (!info.value || resumed.value) return
   if (resumeTarget.value > 5 && !initialCompleted.value) {
     const duration = el.duration
     if (!Number.isFinite(duration) || resumeTarget.value < duration - 5) {
@@ -254,14 +301,114 @@ function onEnded(): void {
   void reportProgress({ ended: true })
 }
 
-function onVideoError(): void {
-  const code = videoEl.value?.error?.code
-  if (code === 3 || code === 4) {
-    playbackError.value =
-      '视频播放失败：当前设备不支持该视频格式或编码（MOV/HEVC 常见）。请联系家长在手机相册中把视频导出为 MP4（H.264/AAC）后重新上传。'
-    return
+async function probePlaybackSource(rawSrc: string): Promise<PlaybackProbe | null> {
+  let target: URL
+  try {
+    target = new URL(rawSrc, window.location.href)
+  } catch {
+    return null
   }
-  playbackError.value = '视频播放失败，请稍后重试或联系家长检查文件'
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') return null
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 5000)
+  try {
+    let response = await fetch(target.toString(), {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller.signal
+    })
+    if (response.status === 405 || response.status === 501) {
+      response = await fetch(target.toString(), {
+        method: 'GET',
+        headers: { Range: 'bytes=0-1' },
+        cache: 'no-store',
+        signal: controller.signal
+      })
+      void response.body?.cancel().catch(() => undefined)
+    }
+    const probe: PlaybackProbe = {
+      status: response.status,
+      statusText: response.statusText,
+      contentType: response.headers.get('content-type') || '',
+      contentLength: response.headers.get('content-length'),
+      acceptRanges: response.headers.get('accept-ranges')
+    }
+    console.info(
+      `[video-player] 播放地址探测 ${JSON.stringify({
+        src: redactMediaUrl(target.toString()),
+        ...probe
+      })}`
+    )
+    return probe
+  } catch (cause) {
+    const detail =
+      cause instanceof Error
+        ? cause.name === 'AbortError'
+          ? '请求超时（5 秒）'
+          : cause.message
+        : String(cause)
+    console.warn(
+      `[video-player] 播放地址探测失败 ${JSON.stringify({
+        src: redactMediaUrl(target.toString()),
+        error: detail
+      })}`
+    )
+    return { status: null, contentType: '', error: `播放地址请求失败：${detail}` }
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+function onStalled(): void {
+  const el = videoEl.value
+  if (!el) return
+  console.warn(
+    `[video-player] 视频加载停滞 ${JSON.stringify({
+      videoId: info.value?.video.id ?? null,
+      src: redactMediaUrl(el.currentSrc || info.value?.src || ''),
+      networkState: networkStateName(el.networkState),
+      readyState: readyStateName(el.readyState),
+      currentTime: el.currentTime
+    })}`
+  )
+}
+
+function onVideoError(): void {
+  const el = videoEl.value
+  const current = info.value
+  const mediaError = el?.error ?? null
+  const code = mediaError && typeof mediaError.code === 'number' ? mediaError.code : null
+  const message = mediaError?.message || ''
+  const networkState = el ? el.networkState : null
+  const readyState = el ? el.readyState : null
+  const rawSrc = current?.src || el?.currentSrc || ''
+  const diagnostic = {
+    videoId: current?.video.id ?? null,
+    src: redactMediaUrl(el?.currentSrc || rawSrc),
+    pagePath: window.location.pathname,
+    code,
+    codeName: mediaErrorCodeName(code),
+    message,
+    networkState,
+    networkStateName: networkStateName(networkState),
+    readyState,
+    readyStateName: readyStateName(readyState),
+    currentTime: el?.currentTime ?? null
+  }
+  console.error(`[video-player] 播放失败 ${JSON.stringify(diagnostic)}`)
+  playbackError.value = describePlaybackError({ code, message, networkState, readyState })
+  const attempt = loadSeq
+  void probePlaybackSource(rawSrc).then((probe) => {
+    if (attempt !== loadSeq) return
+    console.error(`[video-player] 播放失败诊断 ${JSON.stringify({ ...diagnostic, probe })}`)
+    playbackError.value = describePlaybackError({
+      code,
+      message,
+      networkState,
+      readyState,
+      probe
+    })
+  })
 }
 
 function continuePlay(): void {
@@ -414,13 +561,25 @@ onBeforeUnmount(() => {
   --subject-color: #2f5d8a;
 }
 
-.play-error {
+.play-error-box {
   margin: 10px 0 0;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
   background: var(--danger-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.play-error {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
   color: var(--danger);
   font-size: 12.5px;
+  line-height: 1.65;
 }
 
 .resume {

@@ -49,7 +49,14 @@ import {
   scanVideoRootDirs
 } from '../electron/video/sync'
 import { resetPlayTokensForTests, issuePlayToken, verifyPlayToken } from '../electron/video/play-token'
-import { resolveApiPath } from '../src/utils/api-url'
+import { resolveApiPath, resolvePlaybackSrc } from '../src/utils/api-url'
+import {
+  describePlaybackError,
+  mediaErrorCodeName,
+  networkStateName,
+  readyStateName,
+  redactMediaUrl
+} from '../src/utils/video-playback'
 import {
   detectClientVideoFormat,
   getFileExt,
@@ -703,6 +710,27 @@ test('网关前缀下的 API 路径解析与客户端魔数识别', () => {
   )
   assert.equal(resolveApiPath('/', 'api/invoke'), '/api/invoke')
   assert.equal(resolveApiPath('/app/zxstudy/', '/api/invoke'), '/app/zxstudy/api/invoke')
+  assert.equal(
+    resolvePlaybackSrc('api/video/2/stream?t=abc', '/app/zxstudy'),
+    '/app/zxstudy/api/video/2/stream?t=abc'
+  )
+  assert.equal(
+    resolvePlaybackSrc('api/video/2/stream?t=abc', '/app/zxstudy/'),
+    '/app/zxstudy/api/video/2/stream?t=abc'
+  )
+  assert.equal(
+    resolvePlaybackSrc('api/video/2/stream?t=abc', '/app/zxstudy/index.html'),
+    '/app/zxstudy/api/video/2/stream?t=abc'
+  )
+  assert.equal(resolvePlaybackSrc('api/video/2/stream?t=abc', '/'), '/api/video/2/stream?t=abc')
+  assert.equal(
+    resolvePlaybackSrc('zxvideo://video/2?t=abc', '/app/zxstudy/'),
+    'zxvideo://video/2?t=abc'
+  )
+  assert.equal(
+    resolvePlaybackSrc('https://example.com/a.mp4', '/app/zxstudy/'),
+    'https://example.com/a.mp4'
+  )
   assert.equal(getFileExt('  MATH.MP4 '), 'mp4')
   const mp4 = new Uint8Array(16)
   mp4.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70], 0)
@@ -710,6 +738,72 @@ test('网关前缀下的 API 路径解析与客户端魔数识别', () => {
   const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])
   assert.equal(detectClientVideoFormat(webm), 'webm')
   assert.equal(detectClientVideoFormat(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), null)
+})
+
+test('播放失败诊断按 MediaError/networkState/探测结果给出准确提示', () => {
+  assert.equal(mediaErrorCodeName(4), 'MEDIA_ERR_SRC_NOT_SUPPORTED')
+  assert.equal(mediaErrorCodeName(3), 'MEDIA_ERR_DECODE')
+  assert.equal(mediaErrorCodeName(null), 'UNKNOWN')
+  assert.equal(networkStateName(3), 'NETWORK_NO_SOURCE')
+  assert.equal(readyStateName(1), 'HAVE_METADATA')
+  assert.equal(redactMediaUrl('/app/zxstudy/api/video/2/stream?t=secret123&x=1'), '/app/zxstudy/api/video/2/stream?t=***&x=1')
+
+  const forbidden = describePlaybackError({
+    code: 4,
+    networkState: 3,
+    probe: { status: 403, contentType: 'application/json' }
+  })
+  assert.match(forbidden, /HTTP 403/)
+  assert.match(forbidden, /播放凭证无效或已过期/)
+  assert.match(forbidden, /MEDIA_ERR_SRC_NOT_SUPPORTED/)
+  assert.match(forbidden, /NETWORK_NO_SOURCE/)
+  assert.doesNotMatch(forbidden, /MOV\/HEVC/)
+
+  const missing = describePlaybackError({
+    code: 4,
+    networkState: 3,
+    probe: { status: 404, contentType: 'application/json' }
+  })
+  assert.match(missing, /HTTP 404/)
+  assert.match(missing, /视频不存在或文件缺失/)
+
+  const html = describePlaybackError({
+    code: 4,
+    networkState: 3,
+    probe: { status: 200, contentType: 'text/html; charset=utf-8' }
+  })
+  assert.match(html, /不是视频/)
+  assert.match(html, /text\/html/)
+
+  const unsupported = describePlaybackError({
+    code: 4,
+    networkState: 2,
+    probe: { status: 206, contentType: 'video/mp4' }
+  })
+  assert.match(unsupported, /MEDIA_ERR_SRC_NOT_SUPPORTED/)
+  assert.match(unsupported, /重新加载视频/)
+
+  const decode = describePlaybackError({ code: 3, networkState: 2 })
+  assert.match(decode, /MEDIA_ERR_DECODE/)
+  assert.match(decode, /解码失败/)
+
+  const network = describePlaybackError({ code: 2, networkState: 3 })
+  assert.match(network, /MEDIA_ERR_NETWORK/)
+  assert.match(network, /网络/)
+
+  const aborted = describePlaybackError({ code: 1, networkState: 2 })
+  assert.match(aborted, /MEDIA_ERR_ABORTED/)
+
+  const offline = describePlaybackError({
+    code: 4,
+    networkState: 3,
+    probe: { status: null, contentType: '', error: '播放地址请求失败：Failed to fetch' }
+  })
+  assert.match(offline, /无法访问视频地址/)
+  assert.match(offline, /Failed to fetch/)
+
+  const noSource = describePlaybackError({ code: null, networkState: 3 })
+  assert.match(noSource, /NETWORK_NO_SOURCE/)
 })
 
 async function main(): Promise<void> {

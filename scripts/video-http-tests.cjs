@@ -203,6 +203,9 @@ test('播放鉴权与 Range 206/HEAD/416', async () => {
 
   const invalid = await fetch(`${base}/${context.playSrc}`, { headers: { Range: 'bytes=999999-' } })
   assert.equal(invalid.status, 416)
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  assert.match(serverLog, /\[video-stream\][^\n]*响应 id=\d+ method=GET range="bytes=0-99" status=206 type=video\/mp4/)
+  assert.match(serverLog, /\[video-stream\][^\n]*拒绝播放：凭证无效或已过期/)
 })
 
 test('进度保存与完成阈值', async () => {
