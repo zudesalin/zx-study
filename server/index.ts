@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import {
   createReadStream,
+  createWriteStream,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -12,6 +13,21 @@ import { initPlatform } from '../electron/platform'
 import { setPrintService } from '../electron/print/registry'
 import { registerIpcHandlers, type WireHandler } from '../electron/ipc'
 import { closeDb, initDb } from '../electron/db/connection'
+import { getVideo } from '../electron/db/repositories/video.repo'
+import { verifyAdminToken } from '../electron/video/auth'
+import { verifyPlayToken } from '../electron/video/play-token'
+import { commitImportedVideo } from '../electron/video/importer'
+import { resolveVideoSource } from '../electron/video/source'
+import {
+  createTempVideoPath,
+  formatVideoLimit,
+  getFileExtension,
+  getVideoUploadConfig,
+  openVideoStream,
+  removeFileQuietly,
+  sanitizeOriginalName
+} from '../electron/video/storage'
+import { setVideoTransferService } from '../electron/video/transfer'
 import { createWebPrintService } from './print.web'
 import { IPC_CHANNELS } from '../shared/ipc'
 
@@ -144,6 +160,175 @@ function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pa
     .pipe(res)
 }
 
+async function handleVideoApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  method: string,
+  pathname: string,
+  query: URLSearchParams
+): Promise<void> {
+  const streamMatch = /^\/api\/video\/(\d+)\/stream$/.exec(pathname)
+  if (streamMatch && (method === 'GET' || method === 'HEAD')) {
+    const id = Number(streamMatch[1])
+    const token = query.get('t')
+    if (!verifyPlayToken(token, id)) {
+      sendJson(res, 403, { code: 403, message: '播放凭证无效或已过期' })
+      return
+    }
+    const record = getVideo(id)
+    if (!record || record.status !== 'published' || record.missing) {
+      sendJson(res, 404, { code: 404, message: '视频不存在或已下架' })
+      return
+    }
+    let source: { filePath: string; mimeType: string }
+    try {
+      source = resolveVideoSource(record)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '视频不可用'
+      sendJson(res, /权限/.test(message) ? 403 : 404, { code: 404, message })
+      return
+    }
+    let result
+    try {
+      result = openVideoStream(source.filePath, {
+        rangeHeader: (req.headers.range as string | undefined) ?? null,
+        mimeType: source.mimeType,
+        method
+      })
+    } catch (error) {
+      sendJson(res, 403, {
+        code: 403,
+        message: error instanceof Error ? error.message : '无法读取视频文件'
+      })
+      return
+    }
+    if (result.status === 404) {
+      sendJson(res, 404, { code: 404, message: '视频文件不存在' })
+      return
+    }
+    res.writeHead(result.status, result.headers)
+    if (method === 'HEAD' || !result.stream) {
+      res.end()
+      return
+    }
+    const stream = result.stream
+    // 播放器切进度/关闭页面会中断响应，及时销毁读流并吞掉断管错误，避免服务进程崩溃
+    res.on('error', () => {
+      stream.destroy()
+    })
+    res.on('close', () => {
+      if (!res.writableEnded) stream.destroy()
+    })
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500)
+      res.end()
+    })
+    stream.pipe(res)
+    return
+  }
+
+  const fileMatch = /^\/api\/video\/(\d+)\/file$/.exec(pathname)
+  if (fileMatch && (method === 'PUT' || method === 'POST')) {
+    const token = String(req.headers['x-admin-token'] ?? '')
+    if (!verifyAdminToken(token)) {
+      sendJson(res, 401, { code: 401, message: '管理登录已失效，请重新输入管理密码' })
+      req.resume()
+      return
+    }
+    const id = Number(fileMatch[1])
+    const record = getVideo(id)
+    if (!record) {
+      sendJson(res, 404, { code: 404, message: '视频不存在' })
+      req.resume()
+      return
+    }
+    if (record.hasFile) {
+      sendJson(res, 400, { code: 400, message: '该视频已有文件，如需更换请先删除原文件' })
+      req.resume()
+      return
+    }
+    const originalName = sanitizeOriginalName(query.get('filename') || 'video')
+    const ext = getFileExtension(originalName)
+    if (ext !== 'mp4' && ext !== 'webm') {
+      sendJson(res, 400, { code: 400, message: '仅支持 MP4（H.264/AAC）或 WebM 格式的视频' })
+      req.resume()
+      return
+    }
+    const config = getVideoUploadConfig()
+    const contentLength = Number(req.headers['content-length'])
+    if (Number.isFinite(contentLength) && contentLength > config.maxBytes) {
+      sendJson(res, 413, {
+        code: 413,
+        message: `视频文件过大，单个文件不能超过 ${formatVideoLimit(config.maxBytes)}`
+      })
+      req.resume()
+      return
+    }
+
+    const tempPath = createTempVideoPath()
+    const headerBuffer = Buffer.alloc(16)
+    let headerLength = 0
+    let size = 0
+    let finished = false
+    const out = createWriteStream(tempPath)
+
+    await new Promise<void>((resolveUpload) => {
+      const fail = (status: number, message: string): void => {
+        if (finished) return
+        finished = true
+        removeFileQuietly(tempPath)
+        req.unpipe(out)
+        out.destroy()
+        if (!res.headersSent) sendJson(res, status, { code: status, message })
+        resolveUpload()
+      }
+
+      req.on('data', (chunk: Buffer) => {
+        if (finished) return
+        size += chunk.length
+        if (size > config.maxBytes) {
+          fail(413, `视频文件过大，单个文件不能超过 ${formatVideoLimit(config.maxBytes)}`)
+          req.resume()
+          return
+        }
+        if (headerLength < 16) {
+          const take = Math.min(16 - headerLength, chunk.length)
+          chunk.copy(headerBuffer, headerLength, 0, take)
+          headerLength += take
+        }
+      })
+      req.on('aborted', () => fail(400, '上传已中断，请重试'))
+      req.on('error', () => fail(400, '上传失败，请检查网络连接'))
+      out.on('error', () => fail(500, '保存视频文件失败，请检查磁盘空间与权限'))
+      out.on('finish', () => {
+        if (finished) return
+        finished = true
+        try {
+          if (size <= 0) throw new Error('视频文件为空')
+          const item = commitImportedVideo(id, {
+            tempPath,
+            originalName,
+            sizeBytes: size,
+            header: headerBuffer.subarray(0, headerLength)
+          })
+          sendJson(res, 200, { code: 200, message: '成功', data: item })
+        } catch (error) {
+          removeFileQuietly(tempPath)
+          sendJson(res, 400, {
+            code: 400,
+            message: error instanceof Error ? error.message : '保存视频失败'
+          })
+        }
+        resolveUpload()
+      })
+      req.pipe(out)
+    })
+    return
+  }
+
+  sendJson(res, 404, { code: 404, message: '接口不存在' })
+}
+
 async function main(): Promise<void> {
   const resourcesDir = env('STUDY_RESOURCES_DIR') || join(process.cwd(), 'build')
   const appRootDir = env('STUDY_APP_ROOT') || process.cwd()
@@ -159,6 +344,12 @@ async function main(): Promise<void> {
   mkdirSync(dataDir, { recursive: true })
   initPlatform({ userDataDir: dataDir, resourcesDir, appRootDir })
   setPrintService(createWebPrintService())
+  setVideoTransferService({
+    mode: 'web',
+    async importFromPath() {
+      throw new Error('网页端请直接在页面选择文件上传')
+    }
+  })
   initDb()
 
   const handlers = new Map<string, WireHandler>()
@@ -171,10 +362,12 @@ async function main(): Promise<void> {
       const method = req.method ?? 'GET'
       let pathname: string
       let search: string
+      let searchParams = new URLSearchParams()
       try {
         const parsed = new URL(req.url ?? '/', 'http://localhost')
         pathname = parsed.pathname
         search = parsed.search
+        searchParams = parsed.searchParams
       } catch {
         sendJson(res, 400, { code: 400, message: '请求地址不合法' })
         return
@@ -193,6 +386,11 @@ async function main(): Promise<void> {
 
       if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
         sendJson(res, 200, { ok: true, version })
+        return
+      }
+
+      if (pathname.startsWith('/api/video/')) {
+        await handleVideoApi(req, res, method, pathname, searchParams)
         return
       }
 
@@ -251,6 +449,8 @@ async function main(): Promise<void> {
   }
 
   let closing = false
+  server.requestTimeout = 0
+  server.headersTimeout = 60_000
   function shutdown(signal: string): void {
     if (closing) return
     closing = true

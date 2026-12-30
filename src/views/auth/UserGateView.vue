@@ -52,6 +52,10 @@
 
       <footer class="panel-foot">
         <span>{{ t.auth.pinHint }}</span>
+        <RouterLink to="/admin/videos" class="parent-link">
+          <i class="pi pi-lock" />
+          <span>{{ t.nav.parentManage }}</span>
+        </RouterLink>
       </footer>
     </section>
 
@@ -130,7 +134,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -398,6 +402,30 @@ onMounted(load)
   padding-top: 20px;
   font-size: 11.5px;
   color: var(--ink-faint);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.parent-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.parent-link:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .form {

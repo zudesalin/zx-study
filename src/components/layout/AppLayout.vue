@@ -13,6 +13,7 @@
       </main>
     </div>
     <PrintDialog />
+    <MobileBottomNav @open-menu="drawerOpen = true" />
   </div>
 </template>
 
@@ -21,6 +22,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppSidebar from './AppSidebar.vue'
 import AppTitleBar from './AppTitleBar.vue'
+import MobileBottomNav from './MobileBottomNav.vue'
 import PrintDialog from '@/components/print/PrintDialog.vue'
 import { useAuthStore } from '@/stores/auth.store'
 
@@ -116,6 +118,12 @@ onBeforeUnmount(() => {
   }
   to {
     opacity: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  .content {
+    padding-bottom: calc(58px + env(safe-area-inset-bottom));
   }
 }
 </style>

@@ -569,4 +569,6 @@ export interface StudyWindowApi {
 export interface StudyApi {
   invoke: (channel: string, payload?: unknown) => Promise<unknown>
   window: StudyWindowApi
+  /** Electron only: 取本地 File 的绝对路径，用于主进程复制导入视频 */
+  getPathForFile?: (file: File) => string
 }

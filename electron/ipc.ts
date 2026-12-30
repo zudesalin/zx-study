@@ -88,6 +88,31 @@ import {
   listPrintTemplates,
   savePrintTemplate
 } from './db/repositories/print-template.repo'
+import {
+  createVideo,
+  deleteVideo,
+  findPathVideo,
+  getStudentVideo,
+  getVideo,
+  listAdminVideos,
+  listStudentVideos,
+  saveVideoProgress,
+  setVideoDuration,
+  setVideoPath,
+  setVideoStatus,
+  updateVideo
+} from './db/repositories/video.repo'
+import {
+  authenticateAdmin,
+  changeAdminPassword,
+  requireAdminToken,
+  revokeAdminToken
+} from './video/auth'
+import { getVideoUploadConfig, removeFileQuietly, videoFilePath } from './video/storage'
+import { issuePlayToken } from './video/play-token'
+import { resolveVideoSource, validateExternalVideoPath } from './video/source'
+import { getVideoRootDirs, saveVideoRootDirs, scanVideoRootDirs } from './video/sync'
+import { getVideoTransferService } from './video/transfer'
 import type { IpcResponse, NewQuestion, PracticeConfig, QuizAnswerInput } from '../shared/types'
 import {
   answerSchema,
@@ -111,7 +136,23 @@ import {
   userCreateSchema,
   userUpdateSchema,
   verifyPinSchema,
-  wrongFilterSchema
+  wrongFilterSchema,
+  videoListSchema,
+  videoPlaySchema,
+  videoProgressSaveSchema,
+  videoAdminAuthSchema,
+  videoAdminTokenSchema,
+  videoAdminChangePasswordSchema,
+  videoAdminListSchema,
+  videoAdminCreateSchema,
+  videoAdminUpdateSchema,
+  videoAdminIdSchema,
+  videoAdminStatusSchema,
+  videoAdminFinalizeSchema,
+  videoAdminImportSchema,
+  videoAdminReferenceSchema,
+  videoAdminSaveSettingsSchema,
+  videoAdminScanSchema
 } from '../shared/validators'
 import { ValidationError } from './errors'
 
@@ -567,4 +608,167 @@ export function registerIpcHandlers(bind: ChannelBinder): void {
   })
 
   handle(IPC.printBatch, (payload) => getPrintService().saveBatch(validate(printBatchSchema, payload)))
+
+  // ---------- 视频学习：学生端 ----------
+  handle(IPC.videoList, (payload) => {
+    const input = validate(videoListSchema, payload)
+    return listStudentVideos(input)
+  })
+
+  handle(IPC.videoPlay, (payload) => {
+    const input = validate(videoPlaySchema, payload)
+    const summary = getStudentVideo(input.userId, input.videoId)
+    if (!summary) throw new ValidationError('视频不存在或已下架')
+    const record = getVideo(summary.id)
+    if (!record) throw new ValidationError('视频不存在或已下架')
+    let source: { filePath: string; mimeType: string }
+    try {
+      source = resolveVideoSource(record)
+    } catch (error) {
+      throw new ValidationError(error instanceof Error ? error.message : '视频不可用')
+    }
+    void source
+    const token = issuePlayToken(summary.id, input.userId)
+    const src =
+      getVideoTransferService().mode === 'electron'
+        ? `zxvideo://video/${summary.id}?t=${token}`
+        : `api/video/${summary.id}/stream?t=${token}`
+    return { src, video: summary }
+  })
+
+  handle(IPC.videoProgressSave, (payload) => {
+    const input = validate(videoProgressSaveSchema, payload)
+    return saveVideoProgress(input)
+  })
+
+  // ---------- 视频学习：家长管理端 ----------
+  handle(IPC.videoAdminAuth, (payload) => {
+    const input = validate(videoAdminAuthSchema, payload)
+    return authenticateAdmin(input.password)
+  })
+
+  handle(IPC.videoAdminLogout, (payload) => {
+    const input = validate(videoAdminTokenSchema, payload)
+    revokeAdminToken(input.token)
+    return { ok: true }
+  })
+
+  handle(IPC.videoAdminChangePassword, (payload) => {
+    const input = validate(videoAdminChangePasswordSchema, payload)
+    return changeAdminPassword(input.token, input.oldPassword, input.newPassword)
+  })
+
+  handle(IPC.videoAdminConfig, (payload) => {
+    const input = validate(videoAdminTokenSchema, payload)
+    requireAdminToken(input.token)
+    return getVideoUploadConfig()
+  })
+
+  handle(IPC.videoAdminList, (payload) => {
+    const input = validate(videoAdminListSchema, payload)
+    requireAdminToken(input.token)
+    return listAdminVideos({
+      grade: input.grade,
+      term: input.term,
+      subjectId: input.subjectId,
+      status: input.status
+    })
+  })
+
+  handle(IPC.videoAdminCreate, (payload) => {
+    const input = validate(videoAdminCreateSchema, payload)
+    requireAdminToken(input.token)
+    return createVideo(input.input)
+  })
+
+  handle(IPC.videoAdminUpdate, (payload) => {
+    const input = validate(videoAdminUpdateSchema, payload)
+    requireAdminToken(input.token)
+    return updateVideo(input.id, input.input)
+  })
+
+  handle(IPC.videoAdminSetStatus, (payload) => {
+    const input = validate(videoAdminStatusSchema, payload)
+    requireAdminToken(input.token)
+    return setVideoStatus(input.id, input.status)
+  })
+
+  handle(IPC.videoAdminDelete, (payload) => {
+    const input = validate(videoAdminIdSchema, payload)
+    requireAdminToken(input.token)
+    const removed = deleteVideo(input.id)
+    if (removed.sourceType === 'file' && removed.fileName) {
+      try {
+        removeFileQuietly(videoFilePath(removed.fileName))
+      } catch {
+        // 文件名不合法时忽略，数据库记录已删除
+      }
+    }
+    return { deleted: true, sourceType: removed.sourceType }
+  })
+
+  handle(IPC.videoAdminFinalize, (payload) => {
+    const input = validate(videoAdminFinalizeSchema, payload)
+    requireAdminToken(input.token)
+    return setVideoDuration(input.id, input.durationSec)
+  })
+
+  handle(IPC.videoAdminImport, async (payload) => {
+    const input = validate(videoAdminImportSchema, payload)
+    requireAdminToken(input.token)
+    return getVideoTransferService().importFromPath(input.id, input.sourcePath)
+  })
+
+  handle(IPC.videoAdminReference, (payload) => {
+    const input = validate(videoAdminReferenceSchema, payload)
+    requireAdminToken(input.token)
+    const current = getVideo(input.id)
+    if (!current) throw new ValidationError('视频不存在')
+    let validated
+    try {
+      validated = validateExternalVideoPath(input.path)
+    } catch (error) {
+      throw new ValidationError(error instanceof Error ? error.message : '视频路径不合法')
+    }
+    const duplicate = findPathVideo(validated.path)
+    if (duplicate && duplicate.id !== input.id) {
+      throw new ValidationError(`该路径已被视频「${duplicate.title}」引用`)
+    }
+    const updated = setVideoPath(input.id, {
+      externalPath: validated.path,
+      originalName: validated.originalName,
+      mimeType: validated.mimeType,
+      sizeBytes: validated.sizeBytes
+    })
+    if (current.sourceType === 'file' && current.fileName) {
+      try {
+        removeFileQuietly(videoFilePath(current.fileName))
+      } catch {
+        // 忽略旧文件清理失败
+      }
+    }
+    return updated
+  })
+
+  handle(IPC.videoAdminGetSettings, (payload) => {
+    const input = validate(videoAdminTokenSchema, payload)
+    requireAdminToken(input.token)
+    return { rootDirs: getVideoRootDirs() }
+  })
+
+  handle(IPC.videoAdminSaveSettings, (payload) => {
+    const input = validate(videoAdminSaveSettingsSchema, payload)
+    requireAdminToken(input.token)
+    try {
+      return { rootDirs: saveVideoRootDirs(input.rootDirs) }
+    } catch (error) {
+      throw new ValidationError(error instanceof Error ? error.message : '保存视频根目录失败')
+    }
+  })
+
+  handle(IPC.videoAdminScan, (payload) => {
+    const input = validate(videoAdminScanSchema, payload)
+    requireAdminToken(input.token)
+    return scanVideoRootDirs()
+  })
 }

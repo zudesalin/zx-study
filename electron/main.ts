@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron'
 import { join } from 'node:path'
 import { closeDb, initDb } from './db/connection'
 import { registerIpcHandlers } from './ipc'
@@ -6,8 +6,24 @@ import { runtimeConfig } from './config'
 import { initPlatform } from './platform'
 import { setPrintService } from './print/registry'
 import { electronPrintService } from './print/service'
+import { setVideoTransferService } from './video/transfer'
+import { createElectronVideoTransferService } from './video/transfer.electron'
+import { handleVideoProtocolRequest } from './video/protocol'
 
 const APP_ID = 'com.zhengxian.study'
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'zxvideo',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true
+    }
+  }
+])
 
 function appIcon(): string {
   return app.isPackaged
@@ -78,13 +94,16 @@ app.setAppUserModelId(APP_ID)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
 app.whenReady().then(() => {
+  const dataDir = (process.env.STUDY_DATA_DIR ?? '').trim() || app.getPath('userData')
   initPlatform({
-    userDataDir: app.getPath('userData'),
+    userDataDir: dataDir,
     resourcesDir: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'),
     appRootDir: app.getAppPath()
   })
   setPrintService(electronPrintService)
+  setVideoTransferService(createElectronVideoTransferService())
   initDb()
+  protocol.handle('zxvideo', (request) => handleVideoProtocolRequest(request))
   registerIpcHandlers((channel, handler) => {
     ipcMain.handle(channel, (_event, payload) =>
       handler((payload ?? {}) as Record<string, unknown>)

@@ -100,7 +100,26 @@ export const IPC = {
   relayHistory: 'relay:history',
 
   importPreview: 'import:preview',
-  importCommit: 'import:commit'
+  importCommit: 'import:commit',
+
+  videoList: 'video:list',
+  videoPlay: 'video:play',
+  videoProgressSave: 'video:progress-save',
+  videoAdminAuth: 'video:admin-auth',
+  videoAdminLogout: 'video:admin-logout',
+  videoAdminChangePassword: 'video:admin-change-password',
+  videoAdminConfig: 'video:admin-config',
+  videoAdminList: 'video:admin-list',
+  videoAdminCreate: 'video:admin-create',
+  videoAdminUpdate: 'video:admin-update',
+  videoAdminSetStatus: 'video:admin-set-status',
+  videoAdminDelete: 'video:admin-delete',
+  videoAdminFinalize: 'video:admin-finalize',
+  videoAdminImport: 'video:admin-import',
+  videoAdminReference: 'video:admin-reference',
+  videoAdminGetSettings: 'video:admin-get-settings',
+  videoAdminSaveSettings: 'video:admin-save-settings',
+  videoAdminScan: 'video:admin-scan'
 } as const
 
 export const IPC_CHANNELS = Object.values(IPC) as string[]

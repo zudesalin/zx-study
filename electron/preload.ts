@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc'
 
 const WINDOW_EVENTS = ['window:minimize', 'window:toggle-maximize', 'window:close'] as const
@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('studyAPI', {
     }
     return ipcRenderer.invoke(channel, payload)
   },
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   window: {
     minimize: () => ipcRenderer.send(WINDOW_EVENTS[0]),
     toggleMaximize: () => ipcRenderer.send(WINDOW_EVENTS[1]),

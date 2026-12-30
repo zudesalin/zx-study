@@ -396,6 +396,43 @@ CREATE TABLE IF NOT EXISTS relay_match (
   created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   finished_at    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS video (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  title         TEXT NOT NULL,
+  subject_id    INTEGER NOT NULL,
+  grade         INTEGER NOT NULL CHECK(grade BETWEEN 1 AND 6),
+  term          TEXT NOT NULL CHECK(term IN ('first','second')),
+  sort          INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('published','draft')),
+  source_type   TEXT NOT NULL DEFAULT 'file' CHECK(source_type IN ('file','path')),
+  missing       INTEGER NOT NULL DEFAULT 0,
+  description   TEXT,
+  file_name     TEXT,
+  external_path TEXT,
+  original_name TEXT,
+  mime_type     TEXT,
+  size_bytes    INTEGER NOT NULL DEFAULT 0,
+  duration_sec  REAL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_video_org ON video(grade, term, subject_id, sort, id);
+
+CREATE TABLE IF NOT EXISTS video_progress (
+  user_id      INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  video_id     INTEGER NOT NULL REFERENCES video(id) ON DELETE CASCADE,
+  position_sec REAL NOT NULL DEFAULT 0,
+  duration_sec REAL,
+  completed    INTEGER NOT NULL DEFAULT 0,
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  PRIMARY KEY (user_id, video_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_setting (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `
 
 /** 旧版单库结构中，题库相关表已迁移到 bank.db，这里列出需要清理的表 */

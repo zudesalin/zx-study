@@ -58,6 +58,21 @@ import type {
   PrintSource,
   PrintSourceQuestion
 } from '@shared/print'
+import type {
+  VideoAdminAuthResult,
+  VideoAdminConfig,
+  VideoAdminItem,
+  VideoAdminListFilter,
+  VideoDirectorySettings,
+  VideoInput,
+  VideoPlayInfo,
+  VideoProgressResult,
+  VideoScanResult,
+  VideoSourceType,
+  VideoStatus,
+  VideoSummary,
+  VideoTerm
+} from '@shared/video'
 import { invoke } from './client'
 
 export { isDesktop } from './client'
@@ -297,6 +312,83 @@ export const familyApi = {
     answers: QuizAnswerInput[]
     durationSec: number
   }) => invoke<FamilyOutcome>(IPC.familySubmit, input)
+}
+
+export const videoApi = {
+  list: (input: { userId: number; grade: number; term: VideoTerm; subjectId?: number }) =>
+    invoke<VideoSummary[]>(IPC.videoList, input),
+  play: (userId: number, videoId: number) =>
+    invoke<VideoPlayInfo>(IPC.videoPlay, { userId, videoId }),
+  saveProgress: (input: {
+    userId: number
+    videoId: number
+    positionSec: number
+    durationSec?: number | null
+  }) => invoke<VideoProgressResult>(IPC.videoProgressSave, input),
+  adminAuth: (password: string) =>
+    invoke<VideoAdminAuthResult>(IPC.videoAdminAuth, { password }),
+  adminLogout: (token: string) => invoke<{ ok: boolean }>(IPC.videoAdminLogout, { token }),
+  adminChangePassword: (token: string, oldPassword: string, newPassword: string) =>
+    invoke<VideoAdminAuthResult>(IPC.videoAdminChangePassword, { token, oldPassword, newPassword }),
+  adminConfig: (token: string) => invoke<VideoAdminConfig>(IPC.videoAdminConfig, { token }),
+  adminList: (token: string, filter: VideoAdminListFilter = {}) =>
+    invoke<VideoAdminItem[]>(IPC.videoAdminList, { token, ...filter }),
+  adminCreate: (token: string, input: VideoInput) =>
+    invoke<VideoAdminItem>(IPC.videoAdminCreate, { token, input }),
+  adminUpdate: (token: string, id: number, input: VideoInput) =>
+    invoke<VideoAdminItem>(IPC.videoAdminUpdate, { token, id, input }),
+  adminSetStatus: (token: string, id: number, status: VideoStatus) =>
+    invoke<VideoAdminItem>(IPC.videoAdminSetStatus, { token, id, status }),
+  adminDelete: (token: string, id: number) =>
+    invoke<{ deleted: boolean; sourceType: VideoSourceType }>(IPC.videoAdminDelete, { token, id }),
+  adminFinalize: (token: string, id: number, durationSec: number | null) =>
+    invoke<VideoAdminItem>(IPC.videoAdminFinalize, { token, id, durationSec }),
+  adminImport: (token: string, id: number, sourcePath: string) =>
+    invoke<VideoAdminItem>(IPC.videoAdminImport, { token, id, sourcePath }),
+  adminReference: (token: string, id: number, path: string) =>
+    invoke<VideoAdminItem>(IPC.videoAdminReference, { token, id, path }),
+  adminGetSettings: (token: string) =>
+    invoke<VideoDirectorySettings>(IPC.videoAdminGetSettings, { token }),
+  adminSaveSettings: (token: string, rootDirs: string[]) =>
+    invoke<VideoDirectorySettings>(IPC.videoAdminSaveSettings, { token, rootDirs }),
+  adminScan: (token: string) => invoke<VideoScanResult>(IPC.videoAdminScan, { token })
+}
+
+/** 网页/fpk 端流式上传视频（PUT /api/video/:id/file），带进度回调。 */
+export function uploadVideoFile(input: {
+  videoId: number
+  file: File
+  token: string
+  onProgress?: (percent: number) => void
+}): Promise<VideoAdminItem> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', `api/video/${input.videoId}/file?filename=${encodeURIComponent(input.file.name)}`)
+    xhr.setRequestHeader('X-Admin-Token', input.token)
+    xhr.setRequestHeader('Content-Type', input.file.type || 'application/octet-stream')
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && input.onProgress) {
+        input.onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+    xhr.onerror = () => reject(new Error('上传失败，请检查网络连接'))
+    xhr.onabort = () => reject(new Error('上传已取消'))
+    xhr.onload = () => {
+      type UploadResponse = { code?: number; message?: string; data?: VideoAdminItem }
+      let body: UploadResponse | null = null
+      try {
+        body = JSON.parse(xhr.responseText) as UploadResponse
+      } catch {
+        body = null
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body?.code === 200 && body.data) {
+        resolve(body.data)
+        return
+      }
+      reject(new Error(body?.message || `上传失败（HTTP ${xhr.status}）`))
+    }
+    xhr.send(input.file)
+  })
 }
 
 export const portfolioApi = {

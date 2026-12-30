@@ -28,6 +28,10 @@
     </nav>
 
     <div class="rail-foot">
+      <RouterLink to="/admin/videos" class="parent-btn">
+        <i class="pi pi-lock" />
+        <span>{{ t.nav.parentManage }}</span>
+      </RouterLink>
       <div class="user-card">
         <div class="avatar" :class="{ 'is-emoji': auth.currentUser?.avatar }">
           {{ auth.currentUser?.avatar || initial }}
@@ -70,6 +74,7 @@ const groups = computed(() => [
       { key: 'exam', label: t.nav.exam, icon: 'pi pi-clock', to: '/exam' },
       { key: 'wrongbook', label: t.nav.wrongbook, icon: 'pi pi-bookmark', to: '/wrongbook' },
       { key: 'stats', label: t.nav.stats, icon: 'pi pi-chart-line', to: '/stats' },
+      { key: 'videos', label: t.nav.videos, icon: 'pi pi-play', to: '/videos' },
       { key: 'play', label: t.nav.play, icon: 'pi pi-play-circle', to: '/play' }
     ]
   },
@@ -87,6 +92,10 @@ const gradeLabel = computed(() =>
 
 function isActive(to: string): boolean {
   if (to === '/home') return route.path === '/home'
+  if (to === '/admin/videos') return route.path === '/admin/videos'
+  if (to === '/admin/questions') {
+    return route.path.startsWith('/admin') && !route.path.startsWith('/admin/videos')
+  }
   return route.path.startsWith(to.split('/').slice(0, 2).join('/'))
 }
 
@@ -216,6 +225,33 @@ onMounted(refreshWrongCount)
 
 .rail-foot {
   padding: 10px 12px 12px;
+}
+
+.parent-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+
+.parent-btn i {
+  font-size: 12px;
+}
+
+.parent-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .user-card {

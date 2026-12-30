@@ -33,6 +33,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: t.english.title, subtitle: t.english.desc }
       },
       {
+        path: 'videos',
+        name: 'video-list',
+        component: () => import('@/views/video/VideoListView.vue'),
+        meta: { title: t.nav.videos, subtitle: '按年级与上/下册观看学习视频' }
+      },
+      {
+        path: 'videos/:id',
+        name: 'video-player',
+        component: () => import('@/views/video/VideoPlayerView.vue'),
+        meta: { title: t.nav.videos }
+      },
+      {
         path: 'offline',
         name: 'offline-learning',
         component: () => import('@/views/offline/OfflineLearningView.vue'),
@@ -153,6 +165,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: t.admin.importTitle, subtitle: t.nav.adminDesc }
       }
     ]
+  },
+  {
+    path: '/admin/videos',
+    name: 'admin-videos',
+    component: () => import('@/views/admin/VideoAdminView.vue'),
+    meta: { public: true, title: '家长管理' }
   },
   {
     path: '/paper-editor',

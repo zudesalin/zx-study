@@ -8,6 +8,8 @@ export const nav = {
   stats: '学习统计',
   play: '玩法中心',
   offline: '线下学习',
+  videos: '视频学习',
+  parentManage: '家长管理',
   admin: '题库管理',
   homeDesc: '今日学习概览',
   practiceDesc: '按学科与知识点自由练习',

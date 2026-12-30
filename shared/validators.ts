@@ -324,3 +324,111 @@ export const printBatchSchema = z.object({
     .min(1)
     .max(50)
 })
+
+export const videoTermSchema = z.enum(['first', 'second'])
+export const videoStatusSchema = z.enum(['published', 'draft'])
+
+const videoIdSchema = z.number().int().positive()
+
+export const videoListSchema = z.object({
+  userId: z.number().int().positive(),
+  grade: z.number().int().min(1, '年级不合法').max(6, '年级不合法'),
+  term: videoTermSchema,
+  subjectId: z.number().int().positive().optional()
+})
+
+export const videoPlaySchema = z.object({
+  userId: z.number().int().positive(),
+  videoId: videoIdSchema
+})
+
+export const videoProgressSaveSchema = z.object({
+  userId: z.number().int().positive(),
+  videoId: videoIdSchema,
+  positionSec: z.number().min(0).max(24 * 3600),
+  durationSec: z.number().min(0).max(24 * 3600).nullable().optional()
+})
+
+export const videoAdminAuthSchema = z.object({
+  password: z.string().min(1, '请输入管理密码').max(100)
+})
+
+export const videoAdminTokenSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码')
+})
+
+export const videoAdminChangePasswordSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  oldPassword: z.string().min(1, '请输入当前管理密码').max(100),
+  newPassword: z
+    .string()
+    .min(4, '新密码至少 4 位')
+    .max(32, '新密码不能超过 32 位')
+    .regex(/^\S+$/, '新密码不能包含空格')
+})
+
+export const videoAdminListSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  grade: z.number().int().min(1).max(6).optional(),
+  term: videoTermSchema.optional(),
+  subjectId: z.number().int().positive().optional(),
+  status: videoStatusSchema.optional()
+})
+
+export const videoInputSchema = z.object({
+  title: z.string().trim().min(1, '请填写视频标题').max(80, '标题不能超过 80 个字'),
+  subjectId: z.number().int().positive('请选择学科'),
+  grade: z.number().int().min(1, '年级不合法').max(6, '年级不合法'),
+  term: videoTermSchema,
+  sort: z.number().int().min(-9999).max(9999).optional(),
+  description: z.string().trim().max(500, '简介不能超过 500 个字').nullable().optional()
+})
+
+export const videoAdminCreateSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  input: videoInputSchema
+})
+
+export const videoAdminUpdateSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  input: videoInputSchema
+})
+
+export const videoAdminIdSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema
+})
+
+export const videoAdminStatusSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  status: videoStatusSchema
+})
+
+export const videoAdminFinalizeSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  durationSec: z.number().min(0).max(24 * 3600).nullable().optional()
+})
+
+export const videoAdminImportSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  sourcePath: z.string().min(1, '请选择视频文件').max(1000)
+})
+
+export const videoAdminReferenceSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  id: videoIdSchema,
+  path: z.string().trim().min(1, '请填写视频文件的绝对路径').max(1000, '路径过长')
+})
+
+export const videoAdminSaveSettingsSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码'),
+  rootDirs: z.array(z.string().trim().min(1, '根目录不能为空').max(1000, '路径过长')).max(20, '最多配置 20 个根目录')
+})
+
+export const videoAdminScanSchema = z.object({
+  token: z.string().min(1, '管理登录已失效，请重新输入管理密码')
+})
