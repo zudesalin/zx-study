@@ -122,6 +122,9 @@ const TYPE_ALIASES: Record<string, QuestionType> = {
   解答题: 'short_answer',
   应用: 'short_answer',
   应用题: 'short_answer',
+  数学应用题: 'short_answer',
+  列式计算: 'short_answer',
+  解决问题: 'short_answer',
   操作: 'short_answer',
   操作题: 'short_answer',
   综合: 'short_answer',
@@ -594,7 +597,7 @@ export function resolveQuestionType(value: unknown): QuestionType {
   const type = TYPE_ALIASES[key]
   if (!type) {
     throw new Error(
-      `未知题型：${raw}（支持 单选/多选/判断/填空/完形填空/连线/排序/计算/看拼音写词语/简答，简答也可写 解答题/应用题/操作题/综合题）`
+      `未知题型：${raw}（支持 单选/多选/判断/填空/完形填空/连线/排序/计算/看拼音写词语/简答，简答也可写 解答题/应用题/数学应用题/操作题/综合题）`
     )
   }
   return type
@@ -1026,7 +1029,7 @@ export function parseImportSource(raw: string, fileName: string): ImportPreview 
     valid: analysis.valid,
     invalid: analysis.invalid,
     skipped: analysis.skipped,
-    preview: rows.slice(0, 5),
+    preview: rows.slice(0, 50),
     columns: Object.keys(rows[0]),
     errors: analysis.errors.slice(0, 50)
   }

@@ -31,8 +31,8 @@
         <label class="field">
           <span>题型</span>
           <select v-model="form.type" class="select">
-            <option v-for="item in ALL_TYPES" :key="item" :value="item">
-              {{ QUESTION_TYPE_LABELS[item] }}
+            <option v-for="item in typeOptions" :key="item" :value="item">
+              {{ questionTypeLabel(item, subjectName) }}
             </option>
           </select>
         </label>
@@ -315,10 +315,10 @@ import { computed, reactive, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import { contentApi, questionApi } from '@/api'
 import {
-  ALL_TYPES,
   DIFFICULTY_LABELS,
   GRADE_LABEL,
-  QUESTION_TYPE_LABELS,
+  questionTypeLabel,
+  typesForSubject,
   USER_QUESTION_ID_BASE
 } from '@shared/constants'
 import { validateQuestionContent } from '@shared/question-validate'
@@ -420,6 +420,20 @@ const editingBank = computed(() => {
 })
 
 const knowledgeOptions = computed(() => flattenKnowledge(knowledgeTree.value))
+
+const subjectName = computed(
+  () => props.subjects.find((item) => item.id === form.subjectId)?.name ?? ''
+)
+const subjectTypes = computed<QuestionType[]>(() => typesForSubject(subjectName.value))
+// 编辑历史题目时保留其原有题型，新增/切换学科时只列出该学科可用题型
+const typeOptions = computed<QuestionType[]>(() =>
+  subjectTypes.value.includes(form.type) ? subjectTypes.value : [form.type, ...subjectTypes.value]
+)
+
+function ensureTypeForSubject(): void {
+  const allowed = subjectTypes.value
+  if (!allowed.includes(form.type)) form.type = allowed[0] ?? 'single'
+}
 
 function flattenKnowledge(list: KnowledgePoint[], depth = 0): Array<{ id: number; label: string }> {
   return list.flatMap((item) => [
@@ -560,6 +574,7 @@ async function loadKnowledge(): Promise<void> {
 }
 
 function onSubjectGradeChange(): void {
+  ensureTypeForSubject()
   form.knowledgeId = null
   void loadKnowledge()
 }

@@ -105,8 +105,8 @@
               <span>题型</span>
               <select v-model="filters.type" class="select" @change="applyFilters">
                 <option value="">全部</option>
-                <option v-for="item in ALL_TYPES" :key="item" :value="item">
-                  {{ QUESTION_TYPE_LABELS[item] }}
+                <option v-for="item in filterTypeOptions" :key="item" :value="item">
+                  {{ questionTypeLabel(item, filterSubjectName) }}
                 </option>
               </select>
             </label>
@@ -440,10 +440,11 @@ import AiModifyDialog from '@/components/admin/AiModifyDialog.vue'
 import AiGenerateDialog from '@/components/admin/AiGenerateDialog.vue'
 import { contentApi, parentAdminApi, questionApi } from '@/api'
 import {
-  ALL_TYPES,
   DIFFICULTY_LABELS,
   GRADE_LABEL,
-  QUESTION_TYPE_LABELS
+  QUESTION_TYPE_LABELS,
+  questionTypeLabel,
+  typesForSubject
 } from '@shared/constants'
 import type { Question, QuestionFilter, QuestionOrigin, QuestionType, Subject } from '@shared/types'
 
@@ -485,6 +486,16 @@ const filters = reactive<{
   origin: QuestionOrigin | ''
   keyword: string
 }>({ subjectId: '', grade: '', type: '', origin: '', keyword: '' })
+
+const filterSubjectName = computed(() => {
+  if (filters.subjectId === '') return ''
+  return (
+    subjects.value.find((item) => item.id === filters.subjectId)?.name ??
+    SUBJECT_FALLBACK[Number(filters.subjectId)] ??
+    ''
+  )
+})
+const filterTypeOptions = computed<QuestionType[]>(() => typesForSubject(filterSubjectName.value))
 
 const detailVisible = ref(false)
 const detailQuestion = ref<Question | null>(null)
@@ -676,6 +687,9 @@ async function loadSubjects(): Promise<void> {
 }
 
 function applyFilters(): void {
+  if (filters.type !== '' && !filterTypeOptions.value.includes(filters.type)) {
+    filters.type = ''
+  }
   page.value = 1
   selectedIds.value = []
   if (authed.value) void loadList()

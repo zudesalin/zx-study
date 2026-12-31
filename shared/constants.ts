@@ -139,6 +139,18 @@ export const TYPES_BY_SUBJECT: Record<string, QuestionType[]> = {
   英语: ['single', 'multiple', 'judge', 'fill', 'cloze', 'matching', 'sorting', 'short_answer']
 }
 
+/** 按学科返回可选题型；未知学科回退到全部题型 */
+export function typesForSubject(subjectName?: string | null): QuestionType[] {
+  if (!subjectName) return ALL_TYPES
+  return TYPES_BY_SUBJECT[subjectName] ?? ALL_TYPES
+}
+
+/** 题型显示名；数学的 short_answer 同时提示解答/应用题别名 */
+export function questionTypeLabel(type: QuestionType, subjectName?: string | null): string {
+  if (type === 'short_answer' && subjectName === '数学') return '简答题（解答/应用题）'
+  return QUESTION_TYPE_LABELS[type]
+}
+
 export const GRADE_LABEL = (grade: number): string => {
   if (grade <= 6) return `${grade} 年级`
   const stage = grade <= 9 ? '初中' : '高中'

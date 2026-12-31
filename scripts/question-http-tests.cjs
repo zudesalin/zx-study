@@ -629,6 +629,119 @@ B. 乙
   assert.equal(imported.data.items[0].solution, '20 最大。')
 })
 
+test('HTTP 导入数学应用题（简答）：预览含答案/关键词/解析，入库后可查看并关键词判分', async () => {
+  const stamp = `${Date.now()}_${++seq}`
+  const stem = `【HTTP数学应用${stamp}】小明有 20 个鸡蛋，吃掉 8 个，又买了 5 个，现在有多少个鸡蛋？请列式计算并写出答语。`
+  const rows = [
+    {
+      subject: '数学',
+      grade: 2,
+      type: '应用题',
+      stem,
+      answer: {
+        reference: '20 - 8 + 5 = 17（个），答：现在有 17 个鸡蛋。',
+        keywords: ['17', '答']
+      },
+      solution: '先算吃掉后剩下：20 - 8 = 12（个），再算又买后：12 + 5 = 17（个）。',
+      difficulty: 2
+    },
+    {
+      subject: '英语',
+      grade: 3,
+      type: '单选',
+      stem: `【HTTP英语单选${stamp}】Which word means “苹果”?`,
+      options: ['apple', 'banana', 'orange', 'pear'],
+      answer: 'A',
+      solution: 'apple 意为“苹果”。',
+      difficulty: 1
+    }
+  ]
+  const raw = JSON.stringify(rows)
+  const preview = await invoke('import:preview', {
+    token: context.token,
+    raw,
+    fileName: 'math-word-problem.json'
+  })
+  assert.equal(preview.code, 200, preview.message)
+  assert.equal(preview.data.total, 2)
+  assert.equal(preview.data.valid, 2)
+  assert.equal(preview.data.invalid, 0)
+  assert.equal(preview.data.preview.length, 2)
+  assert.ok(preview.data.preview[0].stem.includes('小明有 20 个鸡蛋'))
+
+  const result = await invoke('import:commit', {
+    token: context.token,
+    raw,
+    fileName: 'math-word-problem.json'
+  })
+  assert.equal(result.code, 200, result.message)
+  assert.equal(result.data.inserted, 2)
+  assert.equal(result.data.errors.length, 0)
+
+  const admin = await invoke('question:admin-page', {
+    token: context.token,
+    filter: { keyword: `【HTTP数学应用${stamp}】`, origin: 'user' }
+  })
+  assert.equal(admin.code, 200)
+  assert.equal(admin.data.total, 1)
+  const question = admin.data.items[0]
+  assert.equal(question.type, 'short_answer')
+  assert.equal(question.subjectId, 2)
+  assert.deepEqual(question.answer, {
+    reference: '20 - 8 + 5 = 17（个），答：现在有 17 个鸡蛋。',
+    keywords: ['17', '答']
+  })
+  assert.ok(question.solution.includes('20 - 8 = 12'))
+
+  const user = await invoke('user:create', { name: `HTTP应用${stamp.slice(-8)}`, grade: 2 })
+  assert.equal(user.code, 200, user.message)
+  const practice = await invoke('practice:create', {
+    userId: user.data.id,
+    subjectId: 2,
+    grade: 2,
+    types: ['short_answer'],
+    difficulties: [2],
+    count: 1,
+    mode: 'random'
+  })
+  assert.equal(practice.code, 200, practice.message)
+  const paperItem = practice.data.paper.questions.find(
+    (entry) => entry.question.id === question.id
+  )
+  assert.ok(
+    paperItem,
+    `练习组卷未包含刚导入的数学应用题（question.id=${question.id}，题数=${practice.data.paper.questions.length}，包含=${JSON.stringify(practice.data.paper.questions.slice(0, 3).map((e) => e.question.id))}）`
+  )
+
+  const correct = await invoke('practice:answer', {
+    userId: user.data.id,
+    recordId: practice.data.record.id,
+    questionId: question.id,
+    answer: '20 - 8 + 5 = 17（个），答：现在有 17 个鸡蛋。'
+  })
+  assert.equal(correct.code, 200, correct.message)
+  assert.equal(correct.data.isCorrect, true)
+
+  const practice2 = await invoke('practice:create', {
+    userId: user.data.id,
+    subjectId: 2,
+    grade: 2,
+    types: ['short_answer'],
+    difficulties: [2],
+    count: 1,
+    mode: 'random'
+  })
+  assert.equal(practice2.code, 200, practice2.message)
+  const wrong = await invoke('practice:answer', {
+    userId: user.data.id,
+    recordId: practice2.data.record.id,
+    questionId: question.id,
+    answer: '20 - 8 = 12（个），答：现在有 12 个鸡蛋。'
+  })
+  assert.equal(wrong.code, 200, wrong.message)
+  assert.equal(wrong.data.isCorrect, false)
+})
+
 test('退出登录后旧令牌失效，重新登录继续可用', async () => {
   const logout = await invoke('video:admin-logout', { token: context.token })
   assert.equal(logout.code, 200)

@@ -90,22 +90,41 @@
                 <li v-for="item in t.admin.importTypeDocs" :key="item">{{ item }}</li>
               </ul>
               <p class="muted small">{{ t.admin.importRequiredNote }}</p>
+              <div class="sample-catalog">
+                <h2 class="section-title">示例清单（共 {{ sampleTotal }} 条 · 10 种题型全覆盖）</h2>
+                <p class="muted small catalog-note">
+                  含数学应用题（简答，列式计算 + 答语 + 关键词）与语文解答题；CSV / JSON / Word / 文本四种格式内容一致。
+                </p>
+                <div class="catalog-chips">
+                  <button
+                    v-for="chip in sampleChips"
+                    :key="chip.key"
+                    type="button"
+                    class="catalog-chip"
+                    :class="{ on: sampleSubject === chip.subject && sampleType === chip.typeKey }"
+                    :title="`${chip.subject} · ${chip.displayType}：${chip.stem}`"
+                    @click="selectSampleChip(chip)"
+                  >
+                    {{ chip.subject }}·{{ chip.displayType }}
+                  </button>
+                </div>
+              </div>
               <div class="sample-actions">
                 <button type="button" class="btn primary full" @click="downloadTemplate">
                   <i class="pi pi-download" />
-                  <span>{{ t.admin.templateDownload }}</span>
+                  <span>{{ t.admin.templateDownload }}（{{ sampleTotal }} 条）</span>
                 </button>
                 <button type="button" class="btn full" @click="downloadJsonExample">
                   <i class="pi pi-download" />
-                  <span>下载 JSON 示例（10 种题型）</span>
+                  <span>下载 JSON 示例（{{ sampleTotal }} 条 · 10 种题型）</span>
                 </button>
                 <button type="button" class="btn full" @click="downloadDocxExample">
                   <i class="pi pi-download" />
-                  <span>下载 Word 示例（10 种题型）</span>
+                  <span>下载 Word 示例（{{ sampleTotal }} 条 · 10 种题型）</span>
                 </button>
                 <button type="button" class="btn full" @click="downloadTextExample">
                   <i class="pi pi-download" />
-                  <span>下载文本示例（10 种题型）</span>
+                  <span>下载文本示例（{{ sampleTotal }} 条 · 10 种题型）</span>
                 </button>
               </div>
             </section>
@@ -148,6 +167,33 @@
               </template>
 
               <template v-else>
+                <div class="sample-filter">
+                  <div class="filter-line">
+                    <label class="inline-field">
+                      <span>按学科</span>
+                      <select v-model="sampleSubject" class="select" @change="onSampleFilterChange">
+                        <option value="">全部学科</option>
+                        <option v-for="subject in sampleSubjectOptions" :key="subject" :value="subject">
+                          {{ subject }}
+                        </option>
+                      </select>
+                    </label>
+                    <label class="inline-field">
+                      <span>选择题型</span>
+                      <select v-model="sampleType" class="select" @change="onSampleFilterChange">
+                        <option value="">全部题型</option>
+                        <option v-for="type in sampleTypeOptions" :key="type" :value="type">
+                          {{ questionTypeLabel(type, sampleSubject) }}
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+                  <p class="hint sample-filter-hint">
+                    示例共 {{ sampleTotal }} 条，覆盖全部 10 种题型（单选、多选、判断、填空、完形填空、连线、排序、计算、看拼音写词语、简答/应用题）。
+                    当前筛选：{{ sampleFilterLabel }}，匹配 {{ filteredSampleItems.length }} 条；切换学科/题型会自动载入对应示例预览。
+                  </p>
+                </div>
+
                 <div class="mode-tabs">
                   <button
                     type="button"
@@ -199,11 +245,11 @@
                   />
 
                   <div class="sample-quick">
-                    <span class="muted small">一键载入示例：</span>
+                    <span class="muted small">一键载入示例（{{ filteredSampleItems.length }} 条）：</span>
                     <button
                       type="button"
                       class="btn small-btn"
-                      :disabled="previewing"
+                      :disabled="previewing || filteredSampleItems.length === 0"
                       @click="previewSample('csv')"
                     >
                       CSV 模板
@@ -211,7 +257,7 @@
                     <button
                       type="button"
                       class="btn small-btn"
-                      :disabled="previewing"
+                      :disabled="previewing || filteredSampleItems.length === 0"
                       @click="previewSample('json')"
                     >
                       JSON 示例
@@ -219,7 +265,7 @@
                     <button
                       type="button"
                       class="btn small-btn"
-                      :disabled="previewing"
+                      :disabled="previewing || filteredSampleItems.length === 0"
                       @click="previewSample('docx')"
                     >
                       Word 示例
@@ -230,8 +276,13 @@
                 <template v-else>
                   <div class="spread">
                     <h2 class="section-title">粘贴题目文本</h2>
-                    <button type="button" class="btn small-btn" @click="fillTextSample">
-                      填入示例（10 种题型）
+                    <button
+                      type="button"
+                      class="btn small-btn"
+                      :disabled="previewing || filteredSampleItems.length === 0"
+                      @click="fillTextSample"
+                    >
+                      填入示例（{{ filteredSampleItems.length }} 条 · 10 种题型）
                     </button>
                   </div>
                   <p class="hint text-hint">
@@ -261,7 +312,7 @@
                 <div v-else-if="preview" class="preview">
                   <div class="spread preview-head">
                     <strong>{{ t.admin.previewTitle }}</strong>
-                    <span class="muted small">{{ t.admin.previewCount(preview.total) }}</span>
+                    <span class="muted small">{{ t.admin.previewCount(preview.total) }} · {{ sampleFilterLabel }}</span>
                   </div>
 
                   <div v-if="preview.valid !== undefined" class="preview-stats">
@@ -329,20 +380,25 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { importApi, parentAdminApi, questionApi } from '@/api'
 import { t } from '@/i18n'
-import type { ImportPreview, ImportResult } from '@shared/types'
+import { questionTypeLabel, typesForSubject, TYPES_BY_SUBJECT } from '@shared/constants'
+import type { ImportPreview, ImportResult, QuestionType } from '@shared/types'
 import {
   IMPORT_CSV_FILENAME,
-  IMPORT_CSV_TEMPLATE,
   IMPORT_DOCX_FILENAME,
   IMPORT_JSON_FILENAME,
   IMPORT_JSON_SAMPLE,
+  IMPORT_SAMPLE_COUNT,
   IMPORT_TEXT_SAMPLE,
+  buildImportCsvSample,
   buildImportDocxBytes,
-  bytesToBase64
+  buildImportTextSample,
+  bytesToBase64,
+  filterImportSamples,
+  importSampleTypeKey
 } from '@shared/import-samples'
 
 const TOKEN_KEY = 'zxstudy.videoAdminToken'
@@ -374,12 +430,105 @@ const previewing = ref(false)
 const importing = ref(false)
 const dragging = ref(false)
 
-const TEXT_SAMPLE = IMPORT_TEXT_SAMPLE
 const JSON_EXAMPLE = IMPORT_JSON_SAMPLE
+
+const sampleTotal = IMPORT_SAMPLE_COUNT
+const sampleSubjectOptions = Object.keys(TYPES_BY_SUBJECT)
+const sampleSubject = ref('')
+const sampleType = ref<QuestionType | ''>('')
+const lastFileKind = ref<'csv' | 'json' | 'docx'>('csv')
+
+const sampleTypeOptions = computed<QuestionType[]>(() =>
+  typesForSubject(sampleSubject.value || undefined)
+)
+
+const filteredSampleItems = computed(() =>
+  filterImportSamples({ subject: sampleSubject.value, type: sampleType.value || undefined })
+)
+
+const sampleFilterLabel = computed(() => {
+  const subject = sampleSubject.value || '全部学科'
+  const type = sampleType.value ? questionTypeLabel(sampleType.value, sampleSubject.value) : '全部题型'
+  return `${subject} · ${type}`
+})
+
+const sampleChips = IMPORT_JSON_SAMPLE.map((item, index) => {
+  const typeKey = importSampleTypeKey(item)
+  return {
+    key: `${index}-${item.subject}-${typeKey}`,
+    subject: item.subject,
+    typeKey,
+    displayType: typeKey === 'short_answer' && item.type === '应用题' ? '应用题（简答）' : item.type,
+    stem: item.stem
+  }
+})
+
+let previewSeq = 0
+let pendingFilterReload = false
+
+async function runPreview(request: () => Promise<ImportPreview>, onSuccess: (parsed: ImportPreview) => void): Promise<void> {
+  const seq = ++previewSeq
+  previewing.value = true
+  preview.value = null
+  result.value = null
+  try {
+    const parsed = await request()
+    if (seq !== previewSeq) return
+    onSuccess(parsed)
+  } catch (error) {
+    if (seq !== previewSeq) return
+    rawText.value = ''
+    fileName.value = ''
+    if (!handleAuthError(error)) fail(msg(error, t.common.status.error))
+  } finally {
+    if (seq === previewSeq) {
+      previewing.value = false
+      if (pendingFilterReload) {
+        pendingFilterReload = false
+        onSampleFilterChange()
+      }
+    }
+  }
+}
+
+function onSampleFilterChange(): void {
+  if (!sampleSubject.value) {
+    sampleType.value = ''
+  } else if (sampleType.value && !sampleTypeOptions.value.includes(sampleType.value)) {
+    sampleType.value = ''
+  }
+  if (filteredSampleItems.value.length === 0) {
+    pendingFilterReload = false
+    previewSeq += 1
+    previewing.value = false
+    preview.value = null
+    result.value = null
+    return
+  }
+  if (previewing.value) {
+    pendingFilterReload = true
+    return
+  }
+  pendingFilterReload = false
+  if (importMode.value === 'text') {
+    textInput.value = buildImportTextSample(filteredSampleItems.value)
+    void previewText()
+  } else {
+    void previewSample(lastFileKind.value)
+  }
+}
+
+function selectSampleChip(chip: { subject: string; typeKey: QuestionType }): void {
+  sampleSubject.value = chip.subject
+  sampleType.value = chip.typeKey
+  onSampleFilterChange()
+}
 
 function switchMode(mode: 'file' | 'text'): void {
   if (importMode.value === mode) return
   importMode.value = mode
+  previewSeq += 1
+  pendingFilterReload = false
   preview.value = null
   result.value = null
   rawText.value = ''
@@ -388,7 +537,7 @@ function switchMode(mode: 'file' | 'text'): void {
 }
 
 async function fillTextSample(): Promise<void> {
-  textInput.value = TEXT_SAMPLE
+  textInput.value = buildImportTextSample(filteredSampleItems.value)
   await previewText()
 }
 
@@ -399,21 +548,14 @@ async function previewText(): Promise<void> {
     fail('请先粘贴题目文本')
     return
   }
-  previewing.value = true
-  preview.value = null
-  result.value = null
-  try {
-    const parsed = await importApi.preview(token.value, text, '粘贴文本.txt')
-    rawText.value = text
-    fileName.value = '粘贴文本.txt'
-    preview.value = parsed
-  } catch (error) {
-    rawText.value = ''
-    fileName.value = ''
-    if (!handleAuthError(error)) fail(msg(error, t.common.status.error))
-  } finally {
-    previewing.value = false
-  }
+  await runPreview(
+    () => importApi.preview(token.value, text, '粘贴文本.txt'),
+    (parsed) => {
+      rawText.value = text
+      fileName.value = '粘贴文本.txt'
+      preview.value = parsed
+    }
+  )
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -447,33 +589,32 @@ function downloadTextExample(): void {
 
 async function previewSample(kind: 'csv' | 'json' | 'docx'): Promise<void> {
   if (previewing.value) return
-  previewing.value = true
-  preview.value = null
-  result.value = null
-  try {
-    let raw = ''
-    let name = ''
-    if (kind === 'csv') {
-      raw = IMPORT_CSV_TEMPLATE
-      name = IMPORT_CSV_FILENAME
-    } else if (kind === 'json') {
-      raw = JSON.stringify(IMPORT_JSON_SAMPLE, null, 2)
-      name = IMPORT_JSON_FILENAME
-    } else {
-      raw = bytesToBase64(buildImportDocxBytes())
-      name = IMPORT_DOCX_FILENAME
-    }
-    const parsed = await importApi.preview(token.value, raw, name)
-    rawText.value = raw
-    fileName.value = name
-    preview.value = parsed
-  } catch (error) {
-    rawText.value = ''
-    fileName.value = ''
-    if (!handleAuthError(error)) fail(msg(error, t.common.status.error))
-  } finally {
-    previewing.value = false
+  lastFileKind.value = kind
+  const items = filteredSampleItems.value
+  if (items.length === 0) {
+    fail('当前筛选没有匹配的示例，请切换学科或题型')
+    return
   }
+  let raw = ''
+  let name = ''
+  if (kind === 'csv') {
+    raw = buildImportCsvSample(items)
+    name = IMPORT_CSV_FILENAME
+  } else if (kind === 'json') {
+    raw = JSON.stringify(items, null, 2)
+    name = IMPORT_JSON_FILENAME
+  } else {
+    raw = bytesToBase64(buildImportDocxBytes(buildImportTextSample(items)))
+    name = IMPORT_DOCX_FILENAME
+  }
+  await runPreview(
+    () => importApi.preview(token.value, raw, name),
+    (parsed) => {
+      rawText.value = raw
+      fileName.value = name
+      preview.value = parsed
+    }
+  )
 }
 
 function setNotice(type: 'success' | 'error', text: string): void {
@@ -937,6 +1078,7 @@ onBeforeUnmount(() => {
 }
 
 .panel {
+  min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1071,7 +1213,7 @@ onBeforeUnmount(() => {
 
 .preview-scroll {
   margin-top: 12px;
-  max-height: 260px;
+  max-height: 360px;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1264,9 +1406,95 @@ onBeforeUnmount(() => {
   margin-top: 10px;
 }
 
+.sample-catalog {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.catalog-note {
+  margin: 0 0 8px;
+  line-height: 1.6;
+}
+
+.catalog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.catalog-chip {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.catalog-chip:hover,
+.catalog-chip.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sample-filter {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+.filter-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.inline-field > span {
+  white-space: nowrap;
+}
+
+.inline-field .select {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0 8px;
+  font-size: 13px;
+  background: var(--bg-raised);
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.inline-field .select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.sample-filter-hint {
+  margin: 8px 0 0;
+}
+
 @media (max-width: 1000px) {
   .import-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1304,6 +1532,16 @@ onBeforeUnmount(() => {
 
   .panel {
     padding: 12px;
+  }
+
+  .sample-actions .btn {
+    white-space: normal;
+    line-height: 1.4;
+    padding: 7px 10px;
+  }
+
+  .spread {
+    flex-wrap: wrap;
   }
 
   .actions .btn {

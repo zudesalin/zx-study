@@ -54,8 +54,8 @@
         <label class="field">
           <span>题型</span>
           <select v-model="form.type" class="select" :disabled="running || applying">
-            <option v-for="item in ALL_TYPES" :key="item" :value="item">
-              {{ QUESTION_TYPE_LABELS[item] }}
+            <option v-for="item in typeOptions" :key="item" :value="item">
+              {{ questionTypeLabel(item, subjectName) }}
             </option>
           </select>
         </label>
@@ -242,10 +242,11 @@ import Dialog from 'primevue/dialog'
 import LatexText from '@/components/text/LatexText.vue'
 import { aiApi, questionApi } from '@/api'
 import {
-  ALL_TYPES,
   DIFFICULTY_LABELS,
   GRADE_LABEL,
-  QUESTION_TYPE_LABELS
+  QUESTION_TYPE_LABELS,
+  questionTypeLabel,
+  typesForSubject
 } from '@shared/constants'
 import {
   AI_DIFFICULTY_LABELS,
@@ -304,6 +305,22 @@ const form = reactive<{
 })
 
 const referenceIds = computed(() => props.referenceIds ?? [])
+const subjectName = computed(
+  () => props.subjects.find((item) => item.id === form.subjectId)?.name ?? ''
+)
+const typeOptions = computed<QuestionType[]>(() => typesForSubject(subjectName.value))
+
+function ensureTypeForSubject(): void {
+  const allowed = typeOptions.value
+  if (!allowed.includes(form.type)) form.type = allowed[0] ?? 'single'
+}
+
+watch(
+  () => form.subjectId,
+  () => {
+    if (visible.value) ensureTypeForSubject()
+  }
+)
 const activeProfile = computed(
   () => profiles.value.find((item) => item.id === selectedProfileId.value) ?? null
 )
@@ -361,6 +378,7 @@ function resetForm(): void {
   form.grade = props.defaultGrade && props.defaultGrade >= 1 && props.defaultGrade <= 6 ? props.defaultGrade : 1
   form.term = 'all'
   form.type = props.defaultType ?? 'single'
+  ensureTypeForSubject()
   form.count = 3
   form.difficultyLevel = 'improve'
   form.topic = ''

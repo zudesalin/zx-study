@@ -1,111 +1,12 @@
 /**
  * 批量导入示例与模板（粘贴文本 / CSV / JSON / Word），
- * 完整覆盖系统现有 10 种题型，且每种都包含答案与解析；另含数学应用题（简答）示例。
- * 渲染层按钮与自动化测试共用同一份数据，避免示例与解析器脱节。
+ * 完整覆盖系统现有 10 种题型（每种至少 1 条带答案与解析），
+ * 另含数学应用题（简答，带参考答案/判分关键词/解析）与英语示例。
+ * CSV / JSON / Word / 文本四种格式都由同一份数据生成，避免示例与解析器脱节。
  */
 
-export const IMPORT_TEXT_SAMPLE = `1. 下面哪个数最大？
-A. 12
-B. 15
-C. 9
-D. 20
-答案：D
-解析：20 大于 15、12、9。
-年级：二年级
-学科：数学
-题型：单选
-难度：简单
-
-2. 下面哪些数是偶数？
-A. 2
-B. 3
-C. 4
-D. 5
-答案：A,C
-解析：能被 2 整除的数是偶数，所以 2 和 4 是偶数。
-年级：二年级
-学科：数学
-题型：多选
-难度：中等
-
-3. 判断：一年有 12 个月。
-答案：正确
-解析：平年和闰年都是 12 个月。
-年级：三年级
-学科：数学
-题型：判断
-难度：简单
-
-4. 3 + 5 = ___
-答案：8
-解析：3 加 5 等于 8。
-年级：一年级
-学科：数学
-题型：填空
-难度：简单
-
-5. 春天___{1}了，小草___{2}了。
-答案：来|绿
-解析：春天来了，小草绿了；按空位顺序依次填写。
-年级：一年级
-学科：语文
-题型：完形填空
-难度：简单
-
-6. 把左边的物品和右边的颜色连起来。
-选项：{"left":["苹果","香蕉"],"right":["红色","黄色"]}
-答案：苹果:红色|香蕉:黄色
-解析：苹果是红色的，香蕉是黄色的。
-年级：一年级
-学科：语文
-题型：连线
-难度：简单
-
-7. 把下面的数按从小到大排序。
-A. 3
-B. 1
-C. 2
-答案：B,C,A
-解析：1 < 2 < 3，所以正确顺序是 1、2、3。
-年级：一年级
-学科：数学
-题型：排序
-难度：简单
-
-8. 计算：24 × 6 = ?
-答案：144
-解析：24 × 6 = 144，先用 20 × 6 = 120，再用 4 × 6 = 24，最后 120 + 24 = 144。
-年级：三年级
-学科：数学
-题型：计算
-难度：简单
-
-9. 看拼音写词语。
-选项：{"words":[{"pinyin":["chūn","tiān"],"chars":["春","天"]}]}
-答案：春天
-解析：读准声调，写出词语“春天”。
-年级：一年级
-学科：语文
-题型：看拼音写词语
-难度：简单
-
-10. 解答题：读了《春天》这篇短文，你最喜欢哪一句？说说你的理由。
-答案：我最喜欢“小草偷偷地从土里钻出来”，因为它写出了小草生长的样子。
-关键词：小草,春天,理由
-解析：答案不唯一，写出喜欢的句子并说明理由即可。
-年级：三年级
-学科：语文
-题型：解答题
-难度：中等
-
-11. 小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？
-答案：还剩 9 个苹果。
-关键词：9,还剩
-解析：15 - 6 = 9（个），所以还剩 9 个苹果。
-年级：二年级
-学科：数学
-题型：应用题
-难度：简单`
+import { ALL_TYPES, QUESTION_TYPE_LABELS } from './constants'
+import type { QuestionType } from './types'
 
 export interface ImportJsonSampleItem {
   subject: string
@@ -191,9 +92,9 @@ export const IMPORT_JSON_SAMPLE: ImportJsonSampleItem[] = [
     subject: '数学',
     grade: 3,
     type: '计算',
-    stem: '计算：24 × 6 = ?',
-    answer: 144,
-    solution: '24 × 6 = 144，先用 20 × 6 = 120，再用 4 × 6 = 24，最后 120 + 24 = 144。',
+    stem: '计算：245 × 54 = ?',
+    answer: 13230,
+    solution: '245 × 54 = 13230，先算 245 × 50 = 12250，再算 245 × 4 = 980，最后 12250 + 980 = 13230。',
     difficulty: 1
   },
   {
@@ -222,15 +123,175 @@ export const IMPORT_JSON_SAMPLE: ImportJsonSampleItem[] = [
     subject: '数学',
     grade: 2,
     type: '应用题',
-    stem: '小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？',
+    stem: '小明有 20 个鸡蛋，吃掉 8 个，又买了 5 个，现在有多少个鸡蛋？请列式计算并写出答语。',
     answer: {
-      reference: '还剩 9 个苹果。',
-      keywords: ['9', '还剩']
+      reference: '20 - 8 + 5 = 17（个），答：现在有 17 个鸡蛋。',
+      keywords: ['17', '答']
     },
-    solution: '15 - 6 = 9（个），所以还剩 9 个苹果。',
+    solution: '先算吃掉后剩下：20 - 8 = 12（个），再算又买后：12 + 5 = 17（个）；答：现在有 17 个鸡蛋。',
+    difficulty: 1
+  },
+  {
+    subject: '英语',
+    grade: 3,
+    type: '单选',
+    stem: 'Which word means “苹果”?',
+    options: ['apple', 'banana', 'orange', 'pear'],
+    answer: 'A',
+    solution: 'apple 意为“苹果”，banana 香蕉，orange 橙子，pear 梨。',
     difficulty: 1
   }
 ]
+
+/** 示例中的中文题型 -> 系统题型枚举 */
+export const IMPORT_SAMPLE_TYPE_KEYS: Record<string, QuestionType> = {
+  单选: 'single',
+  多选: 'multiple',
+  判断: 'judge',
+  填空: 'fill',
+  完形填空: 'cloze',
+  连线: 'matching',
+  排序: 'sorting',
+  计算: 'calculation',
+  看拼音写词语: 'pinyin_word',
+  简答: 'short_answer',
+  解答题: 'short_answer',
+  应用题: 'short_answer',
+  数学应用题: 'short_answer'
+}
+
+export interface ImportSampleFilter {
+  subject?: string
+  /** 系统题型 key（如 short_answer）或示例中的中文题型名（如 应用题） */
+  type?: string
+}
+
+export function importSampleTypeKey(item: ImportJsonSampleItem): QuestionType {
+  return IMPORT_SAMPLE_TYPE_KEYS[item.type] ?? 'single'
+}
+
+function normalizeFilterType(type?: string): string {
+  const raw = String(type ?? '').trim()
+  if (!raw) return ''
+  return IMPORT_SAMPLE_TYPE_KEYS[raw] ?? raw.toLowerCase()
+}
+
+export function filterImportSamples(filter: ImportSampleFilter = {}): ImportJsonSampleItem[] {
+  const subject = String(filter.subject ?? '').trim()
+  const typeKey = normalizeFilterType(filter.type)
+  return IMPORT_JSON_SAMPLE.filter(
+    (item) =>
+      (!subject || item.subject === subject) &&
+      (!typeKey || importSampleTypeKey(item) === typeKey)
+  )
+}
+
+export const IMPORT_SAMPLE_COUNT = IMPORT_JSON_SAMPLE.length
+
+export interface ImportSampleTypeCoverage {
+  type: QuestionType
+  label: string
+  count: number
+  subjects: string[]
+}
+
+/** 按系统 10 种题型统计示例覆盖情况，便于 UI 与测试核对 */
+export const IMPORT_SAMPLE_TYPE_COVERAGE: ImportSampleTypeCoverage[] = ALL_TYPES.map((type) => {
+  const items = IMPORT_JSON_SAMPLE.filter((item) => importSampleTypeKey(item) === type)
+  return {
+    type,
+    label: QUESTION_TYPE_LABELS[type],
+    count: items.length,
+    subjects: Array.from(new Set(items.map((item) => item.subject)))
+  }
+})
+
+function gradeText(grade: number | string): string {
+  const numeric = Number(grade)
+  const cn = ['', '一', '二', '三', '四', '五', '六']
+  if (Number.isInteger(numeric) && numeric >= 1 && numeric <= 6) return `${cn[numeric]}年级`
+  return String(grade)
+}
+
+function difficultyText(difficulty?: number): string {
+  if (difficulty === 1) return '简单'
+  if (difficulty === 3) return '困难'
+  return '中等'
+}
+
+function optionLetter(index: number): string {
+  return String.fromCharCode(65 + index)
+}
+
+function choiceAnswerText(answer: unknown): string {
+  if (Array.isArray(answer)) {
+    return answer
+      .map((value) => (typeof value === 'number' ? optionLetter(value) : String(value)))
+      .join(',')
+  }
+  return typeof answer === 'number' ? optionLetter(answer) : String(answer)
+}
+
+function matchingAnswerText(item: ImportJsonSampleItem): string {
+  const answer = item.answer
+  if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
+    const options = item.options as { left?: unknown } | undefined
+    const left = Array.isArray(options?.left) ? options!.left.map((value) => String(value)) : []
+    return Object.entries(answer as Record<string, unknown>)
+      .map(([key, value]) => `${left[Number(key)] ?? key}:${String(value)}`)
+      .join('|')
+  }
+  return String(answer)
+}
+
+function shortAnswerReference(item: ImportJsonSampleItem): string {
+  const answer = item.answer
+  if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
+    return String((answer as { reference?: unknown }).reference ?? '')
+  }
+  return String(answer)
+}
+
+function keywordsCell(item: ImportJsonSampleItem): string {
+  const answer = item.answer
+  if (answer && typeof answer === 'object' && !Array.isArray(answer)) {
+    const keywords = (answer as { keywords?: unknown }).keywords
+    if (Array.isArray(keywords)) return keywords.map((value) => String(value)).join(',')
+  }
+  return ''
+}
+
+function optionsCell(item: ImportJsonSampleItem): string {
+  const options = item.options
+  if (options === undefined || options === null) return ''
+  if (Array.isArray(options)) return options.map((value) => String(value)).join('|')
+  if (typeof options === 'object') return JSON.stringify(options)
+  return String(options)
+}
+
+function answerCell(item: ImportJsonSampleItem): string {
+  const typeKey = importSampleTypeKey(item)
+  if (typeKey === 'single' || typeKey === 'multiple' || typeKey === 'judge') {
+    return typeKey === 'judge' && typeof item.answer === 'number'
+      ? item.answer === 0
+        ? '正确'
+        : '错误'
+      : choiceAnswerText(item.answer)
+  }
+  if (typeKey === 'fill' || typeKey === 'cloze' || typeKey === 'pinyin_word') {
+    return Array.isArray(item.answer)
+      ? item.answer.map((value) => String(value)).join('|')
+      : String(item.answer)
+  }
+  if (typeKey === 'matching') return matchingAnswerText(item)
+  if (typeKey === 'sorting') {
+    return Array.isArray(item.answer)
+      ? item.answer.map((value) => String(value)).join(',')
+      : String(item.answer)
+  }
+  if (typeKey === 'short_answer') return shortAnswerReference(item)
+  return String(item.answer)
+}
 
 function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
@@ -248,123 +309,66 @@ const CSV_HEADER = [
   'keywords'
 ]
 
-const CSV_ROWS: string[][] = [
-  [
-    '数学',
-    '2',
-    '单选',
-    '下面哪个数最大？',
-    '12|15|9|20',
-    'D',
-    '20 大于 15、12、9。',
-    '1',
-    ''
-  ],
-  [
-    '数学',
-    '2',
-    '多选',
-    '下面哪些数是偶数？',
-    '2|4|5|7',
-    'A,C',
-    '能被 2 整除的数是偶数，所以 2 和 4 是偶数。',
-    '2',
-    ''
-  ],
-  [
-    '数学',
-    '3',
-    '判断',
-    '判断：一年有 12 个月。',
-    '',
-    '正确',
-    '平年和闰年都是 12 个月。',
-    '1',
-    ''
-  ],
-  ['数学', '1', '填空', '3 + 5 = ___', '', '8', '3 加 5 等于 8。', '1', ''],
-  [
-    '语文',
-    '1',
-    '完形填空',
-    '春天___{1}了，小草___{2}了。',
-    '',
-    '来|绿',
-    '春天来了，小草绿了；按空位顺序依次填写。',
-    '1',
-    ''
-  ],
-  [
-    '语文',
-    '1',
-    '连线',
-    '把左边的物品和右边的颜色连起来。',
-    JSON.stringify({ left: ['苹果', '香蕉'], right: ['红色', '黄色'] }),
-    '苹果:红色|香蕉:黄色',
-    '苹果是红色的，香蕉是黄色的。',
-    '1',
-    ''
-  ],
-  [
-    '数学',
-    '1',
-    '排序',
-    '把下面的数按从小到大排序。',
-    '3|1|2',
-    '1,2,3',
-    '1 < 2 < 3，所以正确顺序是 1、2、3。',
-    '1',
-    ''
-  ],
-  [
-    '数学',
-    '3',
-    '计算',
-    '计算：24 × 6 = ?',
-    '',
-    '144',
-    '24 × 6 = 144，先用 20 × 6 = 120，再用 4 × 6 = 24，最后 120 + 24 = 144。',
-    '1',
-    ''
-  ],
-  [
-    '语文',
-    '1',
-    '看拼音写词语',
-    '看拼音写词语。',
-    JSON.stringify({ words: [{ pinyin: ['chūn', 'tiān'], chars: ['春', '天'] }] }),
-    '春天',
-    '读准声调，写出词语“春天”。',
-    '1',
-    ''
-  ],
-  [
-    '语文',
-    '3',
-    '简答',
-    '解答题：读了《春天》这篇短文，你最喜欢哪一句？说说你的理由。',
-    '',
-    '我最喜欢“小草偷偷地从土里钻出来”，因为它写出了小草生长的样子。',
-    '答案不唯一，写出喜欢的句子并说明理由即可。',
-    '2',
-    '小草,春天,理由'
-  ],
-  [
-    '数学',
-    '2',
-    '应用题',
-    '小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？',
-    '',
-    '还剩 9 个苹果。',
-    '15 - 6 = 9（个），所以还剩 9 个苹果。',
-    '1',
-    '9,还剩'
-  ]
-]
+export function buildImportCsvSample(items: ImportJsonSampleItem[] = IMPORT_JSON_SAMPLE): string {
+  const rows = items.map((item) => [
+    item.subject,
+    String(item.grade),
+    item.type,
+    item.stem,
+    optionsCell(item),
+    answerCell(item),
+    item.solution,
+    String(item.difficulty ?? 2),
+    keywordsCell(item)
+  ])
+  return [CSV_HEADER, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')
+}
 
-export const IMPORT_CSV_TEMPLATE = [CSV_HEADER, ...CSV_ROWS]
-  .map((row) => row.map(csvCell).join(','))
-  .join('\n')
+/** 把示例数据拼成与解析器约定一致的粘贴文本（每题一段，含题型/答案/解析/关键词） */
+export function buildImportTextSample(items: ImportJsonSampleItem[] = IMPORT_JSON_SAMPLE): string {
+  return items
+    .map((item, index) => {
+      const typeKey = importSampleTypeKey(item)
+      const lines: string[] = [`${index + 1}. ${item.stem}`]
+      if (typeKey === 'single' || typeKey === 'multiple' || typeKey === 'sorting') {
+        const options = Array.isArray(item.options) ? item.options : []
+        options.forEach((option, optionIndex) => {
+          lines.push(`${optionLetter(optionIndex)}. ${String(option)}`)
+        })
+      } else if (item.options !== undefined && item.options !== null) {
+        lines.push(`选项：${JSON.stringify(item.options)}`)
+      }
+
+      if (typeKey === 'sorting') {
+        const options = Array.isArray(item.options) ? item.options.map((value) => String(value)) : []
+        const answer = Array.isArray(item.answer) ? item.answer.map((value) => String(value)) : []
+        const letters = answer
+          .map((value) => {
+            const optionIndex = options.indexOf(value)
+            return optionIndex >= 0 ? optionLetter(optionIndex) : value
+          })
+          .join(',')
+        lines.push(`答案：${letters}`)
+      } else if (typeKey === 'short_answer') {
+        lines.push(`答案：${shortAnswerReference(item)}`)
+        const keywords = keywordsCell(item)
+        if (keywords) lines.push(`关键词：${keywords}`)
+      } else {
+        lines.push(`答案：${answerCell(item)}`)
+      }
+
+      lines.push(`解析：${item.solution}`)
+      lines.push(`年级：${gradeText(item.grade)}`)
+      lines.push(`学科：${item.subject}`)
+      lines.push(`题型：${item.type}`)
+      lines.push(`难度：${difficultyText(item.difficulty)}`)
+      return lines.join('\n')
+    })
+    .join('\n\n')
+}
+
+export const IMPORT_TEXT_SAMPLE = buildImportTextSample()
+export const IMPORT_CSV_TEMPLATE = buildImportCsvSample()
 
 export const IMPORT_CSV_FILENAME = '题库导入模板.csv'
 export const IMPORT_JSON_FILENAME = '题目导入示例.json'
@@ -391,9 +395,9 @@ export const IMPORT_TYPE_DOCS: string[] = [
   '完形填空（cloze）：题干用 ___{1}、___{2} 标出空位；answer 按空顺序用 | 分隔，如 来|绿。',
   '连线（matching）：options 填 JSON {"left":["苹果","香蕉"],"right":["红色","黄色"]}（文本里也可写 左项：苹果|香蕉 与 右项：红色|黄色）；answer 填 苹果:红色|香蕉:黄色，或 JSON {"0":"红色","1":"黄色"}（键为左项序号，从 0 开始）。',
   '排序（sorting）：options 填 JSON 数组、3|1|2 或选项 A/B/C 行；answer 按最终顺序写 1,2,3，或写选项字母 B,C,A。',
-  '计算（calculation）：answer 填数值（如 144）或分数 / 百分数（如 3/4、50%）；解析里写计算步骤，如 24 × 6 = 144。',
+  '计算（calculation）：answer 填数值（如 13230）或分数 / 百分数（如 3/4、50%）；解析里写计算步骤，如 245 × 54 = 13230。',
   '看拼音写词语（pinyin_word）：options 填 JSON {"words":[{"pinyin":["chūn","tiān"],"chars":["春","天"]}]}；answer 按词语顺序用 | 分隔，如 春天 或 春天|夏天。',
-  '简答（short_answer，别名 解答题 / 应用题 / 操作题 / 综合题，数学应用题同样用此题型）：answer 填参考答案，keywords（或 CSV 的 keywords 列、文本的 关键词：）填判分关键词，逗号分隔；数学应用题建议填关键词或数值用于自动判分，不填关键词则按待人工判定处理。'
+  '简答（short_answer，别名 解答题 / 应用题 / 数学应用题 / 操作题 / 综合题，数学应用题同样用此题型）：answer 填参考答案（数学应用题可写列式与答语），keywords（或 CSV 的 keywords 列、文本的 关键词：）填判分关键词，逗号分隔；数学应用题建议填结果数值与「答」等关键词用于自动判分，不填关键词则按待人工判定处理。'
 ]
 
 function escapeXml(value: string): string {
