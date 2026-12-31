@@ -55,6 +55,23 @@ const missingGrade = [1, 2, 3, 4, 5, 6].filter(
 )
 check('看拼音写词语覆盖 1-6 年级', missingGrade.length === 0, missingGrade.join(','))
 
+const mathShortByGrade = db
+  .prepare(
+    "SELECT q.grade AS grade, COUNT(*) AS n FROM question q JOIN subject s ON s.id = q.subject_id WHERE s.name = '数学' AND q.type = 'short_answer' GROUP BY q.grade ORDER BY q.grade"
+  )
+  .all()
+const missingMathShort = [1, 2, 3, 4, 5, 6].filter(
+  (grade) => !mathShortByGrade.some((row) => row.grade === grade && row.n > 0)
+)
+check('数学简答/应用题覆盖 1-6 年级', missingMathShort.length === 0, missingMathShort.join(','))
+
+const badMathShort = db
+  .prepare(
+    "SELECT COUNT(*) AS n FROM question q JOIN subject s ON s.id = q.subject_id WHERE s.name = '数学' AND q.type = 'short_answer' AND (solution IS NULL OR TRIM(solution) = '' OR answer NOT LIKE '%\"keywords\"%')"
+  )
+  .get().n
+check('数学简答/应用题含关键词答案与解析', badMathShort === 0, `${badMathShort} 条`)
+
 const words = db.prepare('SELECT word FROM ref_word').all().map((row) => row.word)
 const badWords = words.filter((word) => BLACKLIST.includes(word))
 check('词库无不适龄词', badWords.length === 0, badWords.join(','))

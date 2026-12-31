@@ -1,6 +1,6 @@
 /**
  * 批量导入示例与模板（粘贴文本 / CSV / JSON / Word），
- * 完整覆盖系统现有 10 种题型，且每种都包含答案与解析。
+ * 完整覆盖系统现有 10 种题型，且每种都包含答案与解析；另含数学应用题（简答）示例。
  * 渲染层按钮与自动化测试共用同一份数据，避免示例与解析器脱节。
  */
 
@@ -96,7 +96,16 @@ C. 2
 年级：三年级
 学科：语文
 题型：解答题
-难度：中等`
+难度：中等
+
+11. 小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？
+答案：还剩 9 个苹果。
+关键词：9,还剩
+解析：15 - 6 = 9（个），所以还剩 9 个苹果。
+年级：二年级
+学科：数学
+题型：应用题
+难度：简单`
 
 export interface ImportJsonSampleItem {
   subject: string
@@ -208,6 +217,18 @@ export const IMPORT_JSON_SAMPLE: ImportJsonSampleItem[] = [
     },
     solution: '答案不唯一，写出喜欢的句子并说明理由即可。',
     difficulty: 2
+  },
+  {
+    subject: '数学',
+    grade: 2,
+    type: '应用题',
+    stem: '小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？',
+    answer: {
+      reference: '还剩 9 个苹果。',
+      keywords: ['9', '还剩']
+    },
+    solution: '15 - 6 = 9（个），所以还剩 9 个苹果。',
+    difficulty: 1
   }
 ]
 
@@ -327,6 +348,17 @@ const CSV_ROWS: string[][] = [
     '答案不唯一，写出喜欢的句子并说明理由即可。',
     '2',
     '小草,春天,理由'
+  ],
+  [
+    '数学',
+    '2',
+    '应用题',
+    '小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？',
+    '',
+    '还剩 9 个苹果。',
+    '15 - 6 = 9（个），所以还剩 9 个苹果。',
+    '1',
+    '9,还剩'
   ]
 ]
 
@@ -346,7 +378,7 @@ export const IMPORT_FIELD_DOCS: string[] = [
   'options：选项；选择题用 | 分隔或 JSON 数组，也可用「选项A」到「选项H」独立列；连线 / 看拼音写词语填 JSON',
   'answer：答案（必填，各题型写法见下方说明）',
   'solution：解析（必填，缺少答案或解析的条目不会入库）',
-  'keywords：简答题判分关键词（可选，逗号或 | 分隔；命中 60% 及以上判对，不填则待人工判分）',
+  'keywords：简答题/数学应用题判分关键词（可选，逗号或 | 分隔；命中 60% 及以上判对，不填则待人工判分）',
   'difficulty：难度 1-3 或 简单 / 中等 / 困难（可选，默认 2）',
   'source：来源（可选，默认 批量导入）；score：分值（可选，默认 2）'
 ]
@@ -361,7 +393,7 @@ export const IMPORT_TYPE_DOCS: string[] = [
   '排序（sorting）：options 填 JSON 数组、3|1|2 或选项 A/B/C 行；answer 按最终顺序写 1,2,3，或写选项字母 B,C,A。',
   '计算（calculation）：answer 填数值（如 144）或分数 / 百分数（如 3/4、50%）；解析里写计算步骤，如 24 × 6 = 144。',
   '看拼音写词语（pinyin_word）：options 填 JSON {"words":[{"pinyin":["chūn","tiān"],"chars":["春","天"]}]}；answer 按词语顺序用 | 分隔，如 春天 或 春天|夏天。',
-  '简答（short_answer，别名 解答题 / 应用题 / 操作题 / 综合题）：answer 填参考答案，keywords（或 CSV 的 keywords 列、文本的 关键词：）填判分关键词，逗号分隔。'
+  '简答（short_answer，别名 解答题 / 应用题 / 操作题 / 综合题，数学应用题同样用此题型）：answer 填参考答案，keywords（或 CSV 的 keywords 列、文本的 关键词：）填判分关键词，逗号分隔；数学应用题建议填关键词或数值用于自动判分，不填关键词则按待人工判定处理。'
 ]
 
 function escapeXml(value: string): string {

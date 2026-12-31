@@ -30,6 +30,7 @@ import {
 import {
   CUSTOM_QUESTION_ID_BASE,
   USER_QUESTION_ID_BASE,
+  TYPES_BY_SUBJECT,
   isCustomQuestionId,
   isUserQuestionId
 } from '../shared/constants'
@@ -1142,51 +1143,61 @@ function stampJsonSample(stamp: string): string {
   )
 }
 
-test('导入示例与模板覆盖全部 10 种题型：预览 10/10 有效（文本/CSV/JSON/Word）', () => {
+test('导入示例与模板覆盖全部 10 种题型并含数学应用题：预览 11/11 有效（文本/CSV/JSON/Word）', () => {
+  assert.match(IMPORT_TEXT_SAMPLE, /题型：应用题/)
+  assert.match(IMPORT_TEXT_SAMPLE, /关键词：9,还剩/)
+  assert.ok(IMPORT_JSON_SAMPLE.some((item) => item.subject === '数学' && item.type === '应用题'))
   const textPreview = parseImportSource(IMPORT_TEXT_SAMPLE, '题库导入示例.txt')
   assert.equal(textPreview.format, 'text')
-  assert.equal(textPreview.total, 10)
-  assert.equal(textPreview.valid, 10)
+  assert.equal(textPreview.total, 11)
+  assert.equal(textPreview.valid, 11)
   assert.equal(textPreview.invalid, 0)
   assert.equal(textPreview.errors?.length, 0)
 
   const csvPreview = parseImportSource(IMPORT_CSV_TEMPLATE, '题库导入模板.csv')
   assert.equal(csvPreview.format, 'csv')
-  assert.equal(csvPreview.total, 10)
-  assert.equal(csvPreview.valid, 10)
+  assert.equal(csvPreview.total, 11)
+  assert.equal(csvPreview.valid, 11)
   assert.equal(csvPreview.invalid, 0)
 
   const jsonPreview = parseImportSource(JSON.stringify(IMPORT_JSON_SAMPLE), '题目导入示例.json')
   assert.equal(jsonPreview.format, 'json')
-  assert.equal(jsonPreview.total, 10)
-  assert.equal(jsonPreview.valid, 10)
+  assert.equal(jsonPreview.total, 11)
+  assert.equal(jsonPreview.valid, 11)
   assert.equal(jsonPreview.invalid, 0)
 
   const docxBytes = buildImportDocxBytes()
   const docxText = extractDocxText(Buffer.from(docxBytes))
   assert.match(docxText, /解答题/)
   assert.match(docxText, /看拼音写词语/)
+  assert.match(docxText, /题型：应用题/)
+  assert.match(docxText, /小明有 15 个苹果/)
   const docxPreview = parseImportSource(bytesToBase64(docxBytes), '题库导入示例.docx')
   assert.equal(docxPreview.format, 'docx')
-  assert.equal(docxPreview.total, 10)
-  assert.equal(docxPreview.valid, 10)
+  assert.equal(docxPreview.total, 11)
+  assert.equal(docxPreview.valid, 11)
   assert.equal(docxPreview.invalid, 0)
 })
 
-test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛选与练习判分', () => {
+test('粘贴文本示例导入 10 种题型（含数学应用题）：完整入库、查看、组卷筛选与练习判分', () => {
   const stamp = `全题型文本_${Date.now()}_${++seq}`
   const text = stampTextSample(stamp)
   const preview = parseImportSource(text, 'sample.txt')
-  assert.equal(preview.valid, 10)
+  assert.equal(preview.valid, 11)
   const result = commitImportSource(text, 'sample.txt')
-  assert.equal(result.inserted, 10)
+  assert.equal(result.inserted, 11)
   assert.equal(result.errors.length, 0)
 
   const page = pageQuestions({ origin: 'user', keyword: `【${stamp}】`, pageSize: 100 })
-  assert.equal(page.total, 10)
+  assert.equal(page.total, 11)
   const byType = new Map(page.items.map((item) => [item.type, item]))
+  const shortAnswers = page.items.filter((item) => item.type === 'short_answer')
+  assert.equal(shortAnswers.length, 2)
+  const chineseShort = shortAnswers.find((item) => item.subjectId === 1)!
+  const mathShort = shortAnswers.find((item) => item.subjectId === 2)!
+  assert.ok(mathShort, '缺少数学应用题示例')
   for (const type of ALL_QUESTION_TYPES) {
-    const question = byType.get(type)
+    const question = type === 'short_answer' ? mathShort : byType.get(type)
     assert.ok(question, `缺少题型 ${type}`)
     const viewed = getQuestion(question!.id)
     assert.ok(viewed, `无法查看题型 ${type}`)
@@ -1212,8 +1223,8 @@ test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛�
       },
       1
     )
-    assert.equal(picked.length, 1)
-    assert.equal(picked[0].type, type)
+    assert.ok(picked.length >= 1)
+    assert.ok(picked.every((item) => item.type === type))
   }
 
   assert.deepEqual(byType.get('single')!.answer, 3)
@@ -1236,12 +1247,18 @@ test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛�
   assert.deepEqual(byType.get('pinyin_word')!.options, {
     words: [{ pinyin: ['chūn', 'tiān'], chars: ['春', '天'] }]
   })
-  const shortAnswer = byType.get('short_answer')!.answer as {
+  const chineseShortAnswer = chineseShort.answer as {
     reference: string
     keywords: string[]
   }
-  assert.ok(shortAnswer.reference.length > 0)
-  assert.deepEqual(shortAnswer.keywords, ['小草', '春天', '理由'])
+  assert.ok(chineseShortAnswer.reference.length > 0)
+  assert.deepEqual(chineseShortAnswer.keywords, ['小草', '春天', '理由'])
+  const mathShortAnswer = mathShort.answer as {
+    reference: string
+    keywords: string[]
+  }
+  assert.equal(mathShortAnswer.reference, '还剩 9 个苹果。')
+  assert.deepEqual(mathShortAnswer.keywords, ['9', '还剩'])
 
   const userId = Number(
     getDb().prepare("INSERT INTO user(name, grade) VALUES ('全题型判分学生', 3)").run()
@@ -1257,7 +1274,7 @@ test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛�
     sorting: ['1', '2', '3'],
     calculation: 144,
     pinyin_word: ['春天'],
-    short_answer: '我最喜欢小草，因为春天和理由都在句子里'
+    short_answer: '还剩 9 个苹果'
   }
   const wrongAnswers: Record<QuestionType, unknown> = {
     single: 0,
@@ -1273,7 +1290,7 @@ test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛�
   }
 
   for (const type of ALL_QUESTION_TYPES) {
-    const question = byType.get(type)!
+    const question = type === 'short_answer' ? mathShort : byType.get(type)!
     markWrong(userId, question.id)
     const session = createPracticeSession({
       userId,
@@ -1316,50 +1333,159 @@ test('粘贴文本示例导入 10 种题型：完整入库、查看、组卷筛�
   }
 })
 
-test('CSV / JSON / Word 示例导入 10 种题型均成功入库', () => {
+test('CSV / JSON / Word 示例导入 10 种题型（含数学应用题）均成功入库', () => {
+  const assertSampleTypes = (items: Array<{ type: QuestionType }>, label: string): void => {
+    const counts = new Map<QuestionType, number>()
+    for (const item of items) counts.set(item.type, (counts.get(item.type) ?? 0) + 1)
+    for (const type of ALL_QUESTION_TYPES) {
+      assert.ok((counts.get(type) ?? 0) >= 1, `${label} 缺少题型 ${type}`)
+    }
+    assert.equal(counts.get('short_answer'), 2, `${label} 应包含语文与数学两道简答/应用题`)
+    assert.equal(items.length, 11, `${label} 示例数量应为 11`)
+  }
+
   const csvStamp = `全题型CSV_${Date.now()}_${++seq}`
   const csvPreview = parseImportSource(stampCsvSample(csvStamp), '模板.csv')
-  assert.equal(csvPreview.valid, 10)
+  assert.equal(csvPreview.valid, 11)
   const csvResult = commitImportSource(stampCsvSample(csvStamp), '模板.csv')
-  assert.equal(csvResult.inserted, 10)
+  assert.equal(csvResult.inserted, 11)
   assert.equal(csvResult.errors.length, 0)
   const csvPage = pageQuestions({ origin: 'user', keyword: `【${csvStamp}】`, pageSize: 100 })
-  assert.equal(csvPage.total, 10)
-  assert.deepEqual(
-    csvPage.items.map((item) => item.type).sort(),
-    [...ALL_QUESTION_TYPES].sort()
-  )
-  const csvShort = csvPage.items.find((item) => item.type === 'short_answer')!
+  assert.equal(csvPage.total, 11)
+  assertSampleTypes(csvPage.items, 'CSV')
+  const csvShort = csvPage.items.find((item) => item.type === 'short_answer' && item.subjectId === 1)!
   assert.deepEqual((csvShort.answer as { keywords: string[] }).keywords, ['小草', '春天', '理由'])
+  const csvMathShort = csvPage.items.find((item) => item.type === 'short_answer' && item.subjectId === 2)!
+  assert.deepEqual((csvMathShort.answer as { keywords: string[] }).keywords, ['9', '还剩'])
   const csvMatching = csvPage.items.find((item) => item.type === 'matching')!
   assert.deepEqual(csvMatching.answer, { '0': '红色', '1': '黄色' })
 
   const jsonStamp = `全题型JSON_${Date.now()}_${++seq}`
   const jsonPreview = parseImportSource(stampJsonSample(jsonStamp), '示例.json')
-  assert.equal(jsonPreview.valid, 10)
+  assert.equal(jsonPreview.valid, 11)
   const jsonResult = commitImportSource(stampJsonSample(jsonStamp), '示例.json')
-  assert.equal(jsonResult.inserted, 10)
+  assert.equal(jsonResult.inserted, 11)
   assert.equal(jsonResult.errors.length, 0)
   const jsonPage = pageQuestions({ origin: 'user', keyword: `【${jsonStamp}】`, pageSize: 100 })
-  assert.equal(jsonPage.total, 10)
-  assert.deepEqual(
-    jsonPage.items.map((item) => item.type).sort(),
-    [...ALL_QUESTION_TYPES].sort()
-  )
+  assert.equal(jsonPage.total, 11)
+  assertSampleTypes(jsonPage.items, 'JSON')
 
   const docxStamp = `全题型DOCX_${Date.now()}_${++seq}`
   const docxBase64 = bytesToBase64(buildImportDocxBytes(stampTextSample(docxStamp)))
   const docxPreview = parseImportSource(docxBase64, '示例.docx')
-  assert.equal(docxPreview.valid, 10)
+  assert.equal(docxPreview.valid, 11)
   const docxResult = commitImportSource(docxBase64, '示例.docx')
-  assert.equal(docxResult.inserted, 10)
+  assert.equal(docxResult.inserted, 11)
   assert.equal(docxResult.errors.length, 0)
   const docxPage = pageQuestions({ origin: 'user', keyword: `【${docxStamp}】`, pageSize: 100 })
-  assert.equal(docxPage.total, 10)
+  assert.equal(docxPage.total, 11)
+  assertSampleTypes(docxPage.items, 'DOCX')
+})
+
+test('数学应用题导入：关键词答案自动判分，缺关键词走人工判定', () => {
+  const stamp = `数学应用_${Date.now()}_${++seq}`
+  const text = `1. 【${stamp}】小明有 15 个苹果，送给小红 6 个，还剩多少个苹果？
+答案：还剩 9 个苹果。
+关键词：9,还剩
+解析：15 - 6 = 9（个），所以还剩 9 个苹果。
+年级：二年级
+学科：数学
+题型：应用题
+
+2. 【${stamp}】图书角有 24 本书，借走 8 本，还剩多少本？
+答案：还剩 16 本。
+解析：24 - 8 = 16（本），所以还剩 16 本。
+年级：二年级
+学科：数学
+题型：简答`
+  const preview = parseImportSource(text, 'math-word-problem.txt')
+  assert.equal(preview.total, 2)
+  assert.equal(preview.valid, 2)
+  assert.equal(preview.invalid, 0)
+  const result = commitImportSource(text, 'math-word-problem.txt')
+  assert.equal(result.inserted, 2)
+  assert.equal(result.errors.length, 0)
+
+  const page = pageQuestions({ origin: 'user', keyword: `【${stamp}】`, pageSize: 10 })
+  assert.equal(page.total, 2)
+  assert.ok(page.items.every((item) => item.type === 'short_answer' && item.subjectId === 2))
+  const withKeywords = page.items.find((item) => item.stem.includes('15 个苹果'))!
+  const withoutKeywords = page.items.find((item) => item.stem.includes('24 本书'))!
+  assert.deepEqual(withKeywords.answer, { reference: '还剩 9 个苹果。', keywords: ['9', '还剩'] })
+  assert.deepEqual(withoutKeywords.answer, { reference: '还剩 16 本。', keywords: [] })
   assert.deepEqual(
-    docxPage.items.map((item) => item.type).sort(),
-    [...ALL_QUESTION_TYPES].sort()
+    scoreAnswer('short_answer', withKeywords.answer, '9 个，还剩 9 个苹果', 5),
+    { isCorrect: true, score: 5 }
   )
+  assert.deepEqual(
+    scoreAnswer('short_answer', withKeywords.answer, '还剩 8 个', 5),
+    { isCorrect: false, score: 0 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', withoutKeywords.answer, '还剩 16 本', 5),
+    { isCorrect: null, score: 0 }
+  )
+})
+
+test('内置数学题库含简答/应用题：1-6 年级可筛选、组卷与练习', () => {
+  assert.ok(TYPES_BY_SUBJECT.数学.includes('short_answer'), 'TYPES_BY_SUBJECT 数学缺少 short_answer')
+  const rows = getDb()
+    .prepare(
+      `SELECT grade, COUNT(*) AS n FROM bank.question
+       WHERE subject_id = 2 AND type = 'short_answer' AND source = 'generator:math-word-problem'
+       GROUP BY grade ORDER BY grade`
+    )
+    .all() as { grade: number; n: number }[]
+  const missingGrades = [1, 2, 3, 4, 5, 6].filter(
+    (grade) => !rows.some((row) => row.grade === grade && row.n > 0)
+  )
+  assert.equal(missingGrades.length, 0, `以下年级缺少数学简答/应用题：${missingGrades.join(',')}`)
+
+  const page = pageQuestions({
+    subjectId: 2,
+    grade: 3,
+    types: ['short_answer'],
+    origin: 'bank',
+    pageSize: 5
+  })
+  assert.ok(page.total > 0, '数学三年级简答/应用题筛选为空')
+  assert.ok(page.items.every((item) => item.type === 'short_answer'))
+  for (const item of page.items) {
+    assert.ok(item.solution && item.solution.length > 0)
+    const answer = item.answer as { reference?: string; keywords?: string[] }
+    assert.ok(typeof answer.reference === 'string' && answer.reference.length > 0)
+    assert.ok(Array.isArray(answer.keywords) && answer.keywords.length > 0)
+  }
+
+  const sample = page.items[0]
+  const picked = pickRandomQuestions(
+    {
+      subjectId: 2,
+      grade: 3,
+      types: ['short_answer'],
+      difficulties: [sample.difficulty],
+      origin: 'bank'
+    },
+    3
+  )
+  assert.ok(picked.length > 0, '数学简答/应用题随机抽题失败')
+  assert.ok(picked.every((item) => item.type === 'short_answer'))
+
+  const userId = Number(
+    getDb().prepare("INSERT INTO user(name, grade) VALUES ('数学应用题练习学生', 3)").run()
+      .lastInsertRowid
+  )
+  const session = createPracticeSession({
+    userId,
+    subjectId: 2,
+    grade: 3,
+    types: ['short_answer'],
+    difficulties: [sample.difficulty],
+    count: 1,
+    mode: 'random'
+  })
+  assert.equal(session.paper.questions.length, 1)
+  assert.equal(session.paper.questions[0].question.type, 'short_answer')
 })
 
 test('题型别名（解答题/应用题/操作题/综合题→简答）与错误行原因校验', () => {

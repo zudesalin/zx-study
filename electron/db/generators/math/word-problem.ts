@@ -4,6 +4,7 @@ const SOURCE = 'generator:math-word-problem'
 const TOPIC = '应用题'
 const SEED = 20261108
 const LIMIT = 200
+const SHORT_ANSWER_LIMIT = 20
 const MAX_ATTEMPTS = 20000
 const NAMES = ['小明', '小红', '小刚', '小丽', '小华', '小强', '小芳', '小军', '小杰', '小敏']
 
@@ -40,11 +41,17 @@ const GOODS: Good[] = [
   { name: '笔记本', unit: '本', each: '每本笔记本' }
 ]
 
+interface ShortAnswerValue {
+  reference: string
+  keywords: string[]
+  [key: string]: unknown
+}
+
 interface WordProblemItem {
-  type: 'single' | 'fill'
+  type: 'single' | 'fill' | 'short_answer'
   stem: string
   options?: string[]
-  answer: number | string[]
+  answer: number | string[] | ShortAnswerValue
   solution: string
   score: number
 }
@@ -302,43 +309,191 @@ function buildSeniorItem(kind: number, rand: () => number): WordProblemItem {
   }
 }
 
+function buildPrimaryShortAnswer(kind: number, rand: () => number): WordProblemItem {
+  const thing = THINGS[int(rand, 0, THINGS.length - 1)]
+  const [first, second] = pickTwoNames(rand)
+  const unit = thing.unit
+
+  if (kind % 2 === 0) {
+    const a = int(rand, 5, 30)
+    const b = int(rand, 2, 20)
+    const total = a + b
+    return {
+      type: 'short_answer',
+      stem: `${first}有 ${a} ${unit}${thing.name}，${second}又给了他 ${b} ${unit}。现在${first}一共有多少${unit}${thing.name}？请列式计算并写出答语。`,
+      answer: { reference: `一共有 ${total} ${unit}。`, keywords: [String(total)] },
+      solution: `${a} + ${b} = ${total}（${unit}），答：现在一共有 ${total} ${unit}${thing.name}。`,
+      score: 5
+    }
+  }
+
+  const a = int(rand, 10, 30)
+  const b = int(rand, 1, a - 1)
+  const left = a - b
+  return {
+    type: 'short_answer',
+    stem: `${first}有 ${a} ${unit}${thing.name}，送给${second} ${b} ${unit}。${first}还剩多少${unit}${thing.name}？请列式计算并写出答语。`,
+    answer: { reference: `还剩 ${left} ${unit}。`, keywords: [String(left)] },
+    solution: `${a} - ${b} = ${left}（${unit}），答：${first}还剩 ${left} ${unit}${thing.name}。`,
+    score: 5
+  }
+}
+
+function buildMiddleShortAnswer(kind: number, rand: () => number): WordProblemItem {
+  const thing = THINGS[int(rand, 0, THINGS.length - 1)]
+  const unit = thing.unit
+
+  if (kind % 2 === 0) {
+    const perBox = int(rand, 2, 12)
+    const boxes = int(rand, 2, 9)
+    const total = perBox * boxes
+    return {
+      type: 'short_answer',
+      stem: `每盒有 ${perBox} ${unit}${thing.name}，${boxes} 盒一共有多少${unit}${thing.name}？请列式计算并写出答语。`,
+      answer: { reference: `一共有 ${total} ${unit}。`, keywords: [String(total)] },
+      solution: `${perBox} × ${boxes} = ${total}（${unit}），答：一共有 ${total} ${unit}${thing.name}。`,
+      score: 5
+    }
+  }
+
+  const kids = int(rand, 2, 9)
+  const each = int(rand, 2, 12)
+  const total = kids * each
+  return {
+    type: 'short_answer',
+    stem: `把 ${total} ${unit}${thing.name}平均分给 ${kids} 个小朋友，每个小朋友分到多少${unit}${thing.name}？请列式计算并写出答语。`,
+    answer: { reference: `每个小朋友分到 ${each} ${unit}。`, keywords: [String(each)] },
+    solution: `${total} ÷ ${kids} = ${each}（${unit}），答：每个小朋友分到 ${each} ${unit}${thing.name}。`,
+    score: 5
+  }
+}
+
+function buildSeniorShortAnswer(kind: number, rand: () => number): WordProblemItem {
+  const mode = kind % 3
+  if (mode === 0) {
+    const good = GOODS[int(rand, 0, GOODS.length - 1)]
+    const price = int(rand, 2, 20)
+    const count = int(rand, 2, 9)
+    const total = price * count
+    return {
+      type: 'short_answer',
+      stem: `${good.each} ${price} 元，买 ${count} ${good.unit}${good.name}一共需要多少元？请列式计算并写出答语。`,
+      answer: { reference: `一共需要 ${total} 元。`, keywords: [String(total)] },
+      solution: `${price} × ${count} = ${total}（元），答：一共需要 ${total} 元。`,
+      score: 5
+    }
+  }
+
+  if (mode === 1) {
+    const speed = int(rand, 40, 80)
+    const hours = int(rand, 2, 6)
+    const distance = speed * hours
+    return {
+      type: 'short_answer',
+      stem: `汽车每小时行 ${speed} 千米，${hours} 小时行多少千米？请列式计算并写出答语。`,
+      answer: { reference: `行 ${distance} 千米。`, keywords: [String(distance)] },
+      solution: `${speed} × ${hours} = ${distance}（千米），答：${hours} 小时行 ${distance} 千米。`,
+      score: 5
+    }
+  }
+
+  const buyer = NAMES[int(rand, 0, NAMES.length - 1)]
+  const price = int(rand, 2, 15)
+  const count = int(rand, 2, 6)
+  const total = price * count
+  const paid = Math.ceil((total + int(rand, 5, 40)) / 5) * 5
+  const change = paid - total
+  return {
+    type: 'short_answer',
+    stem: `${buyer}买了 ${count} 本练习本，每本 ${price} 元，付了 ${paid} 元，应找回多少元？请列式计算并写出答语。`,
+    answer: { reference: `应找回 ${change} 元。`, keywords: [String(change)] },
+    solution: `${price} × ${count} = ${total}（元），${paid} - ${total} = ${change}（元），答：应找回 ${change} 元。`,
+    score: 5
+  }
+}
+
 export function generateMathWordProblem(ctx: GeneratorContext): number {
   const rand = mulberry32(SEED + (ctx.options?.seed ?? 0))
   const limit = ctx.options?.limit ?? LIMIT
+  const wantsMain = !ctx.options?.type || ctx.options.type === 'fill' || ctx.options.type === 'single'
   let count = 0
 
-  for (let grade = 1; grade <= 6; grade += 1) {
-    if (ctx.options?.grade && ctx.options.grade !== grade) continue
-    const seen = new Set<string>()
-    let generated = 0
-    let attempts = 0
-    while (generated < limit && attempts < MAX_ATTEMPTS) {
-      attempts += 1
-      const item =
-        grade <= 2
-          ? buildPrimaryItem(attempts % 4, rand)
-          : grade <= 4
-            ? buildMiddleItem(attempts % 4, rand)
-            : buildSeniorItem(attempts % 6, rand)
-      if (seen.has(item.stem)) continue
-      seen.add(item.stem)
+  if (wantsMain) {
+    for (let grade = 1; grade <= 6; grade += 1) {
+      if (ctx.options?.grade && ctx.options.grade !== grade) continue
+      const seen = new Set<string>()
+      let generated = 0
+      let attempts = 0
+      while (generated < limit && attempts < MAX_ATTEMPTS) {
+        attempts += 1
+        const item =
+          grade <= 2
+            ? buildPrimaryItem(attempts % 4, rand)
+            : grade <= 4
+              ? buildMiddleItem(attempts % 4, rand)
+              : buildSeniorItem(attempts % 6, rand)
+        if (ctx.options?.type && item.type !== ctx.options.type) continue
+        if (seen.has(item.stem)) continue
+        seen.add(item.stem)
 
-      const inserted = ctx.insert({
-        subject: '数学',
-        grade,
-        topic: TOPIC,
-        type: item.type,
-        difficulty: difficultyOf(grade),
-        stem: item.stem,
-        options: item.options,
-        answer: item.answer,
-        solution: item.solution,
-        score: item.score,
-        source: SOURCE
-      })
-      if (inserted) {
-        generated += 1
-        count += 1
+        const inserted = ctx.insert({
+          subject: '数学',
+          grade,
+          topic: TOPIC,
+          type: item.type,
+          difficulty: difficultyOf(grade),
+          stem: item.stem,
+          options: item.options,
+          answer: item.answer,
+          solution: item.solution,
+          score: item.score,
+          source: SOURCE
+        })
+        if (inserted) {
+          generated += 1
+          count += 1
+        }
+      }
+    }
+  }
+
+  const wantsShortAnswer = !ctx.options?.type || ctx.options.type === 'short_answer'
+  if (wantsShortAnswer) {
+    const shortRand = mulberry32(SEED + 7919 + (ctx.options?.seed ?? 0))
+    const shortLimit = ctx.options?.limit ?? SHORT_ANSWER_LIMIT
+    for (let grade = 1; grade <= 6; grade += 1) {
+      if (ctx.options?.grade && ctx.options.grade !== grade) continue
+      const seen = new Set<string>()
+      let generated = 0
+      let attempts = 0
+      while (generated < shortLimit && attempts < MAX_ATTEMPTS) {
+        attempts += 1
+        const item =
+          grade <= 2
+            ? buildPrimaryShortAnswer(attempts - 1, shortRand)
+            : grade <= 4
+              ? buildMiddleShortAnswer(attempts - 1, shortRand)
+              : buildSeniorShortAnswer(attempts - 1, shortRand)
+        if (seen.has(item.stem)) continue
+        seen.add(item.stem)
+
+        const inserted = ctx.insert({
+          subject: '数学',
+          grade,
+          topic: TOPIC,
+          type: item.type,
+          difficulty: difficultyOf(grade),
+          stem: item.stem,
+          options: item.options,
+          answer: item.answer,
+          solution: item.solution,
+          score: item.score,
+          source: SOURCE
+        })
+        if (inserted) {
+          generated += 1
+          count += 1
+        }
       }
     }
   }

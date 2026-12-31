@@ -176,6 +176,7 @@ interface NormalizeDefaults {
   difficulty: number
   score: number
   forceType?: boolean
+  requireKeywords?: boolean
 }
 
 function normalizeGeneratedQuestion(raw: unknown, defaults: NormalizeDefaults): NewQuestion {
@@ -202,6 +203,13 @@ function normalizeGeneratedQuestion(raw: unknown, defaults: NormalizeDefaults): 
   const options = normalizeQuestionOptions(type, optionsRaw, answer)
   const contentError = validateQuestionContent({ type, stem, options, answer })
   if (contentError) throw new Error(`AI 返回内容校验失败：${contentError}`)
+  if (defaults.requireKeywords && type === 'short_answer') {
+    const payload = answer as { keywords?: unknown }
+    const keywords = Array.isArray(payload?.keywords)
+      ? payload.keywords.filter((item) => typeof item === 'string' && item.trim().length > 0)
+      : []
+    if (keywords.length === 0) throw new Error('AI 返回的数学应用题缺少关键词答案（keywords）')
+  }
   const solution = typeof record.solution === 'string' ? record.solution.trim() : ''
   if (!solution) throw new Error('AI 返回的题目缺少解析（解析必填）')
   const difficultyRaw = Number(record.difficulty)
@@ -247,7 +255,7 @@ function typeFormatGuide(type: QuestionType): string {
     sorting: 'options 为打乱顺序的选项数组，answer 为正确顺序的选项文本数组',
     calculation: 'answer 为数字或最简结果字符串',
     pinyin_word: 'options 为 {"words":[{"pinyin":[...],"chars":[...]}]}，answer 为对应词语字符串数组',
-    short_answer: 'answer 为 {"reference":"参考答案","keywords":["关键词"]}'
+    short_answer: 'answer 为 {"reference":"参考答案","keywords":["关键词1","关键词2"]}（keywords 至少 1 个，用于判分）'
   }
   return `${label}（${type}）：${guides[type]}`
 }
@@ -406,7 +414,16 @@ export async function generateQuestionsWithAi(input: AiGenerateInput): Promise<A
     .map((id) => getQuestion(id))
     .filter((item): item is Question => Boolean(item))
 
-  const system = `${SYSTEM_QUESTION_FORMAT}\n\n本次出题题型固定为：${typeFormatGuide(type)}。\n输出 JSON 格式必须为：{"items":[{"type":"${type}","difficulty":1,"stem":"题干","options":...,"answer":...,"solution":"解析","score":2}]}。`
+  const isMathShortAnswer = subjectName === '数学' && type === 'short_answer'
+  const mathWordProblemRule = isMathShortAnswer
+    ? `
+
+数学应用题专项要求（必须严格遵守）：
+1. 每道题都必须是带生活情境的应用题（如购物、行程、分配、测量、生产等），不能出纯算式计算或概念简答题；题干情境完整、条件充分、问题明确，数字与难度符合小学年级水平。
+2. answer 必须为 {"reference":"完整参考答案（含单位与答题结论）","keywords":["关键词1","关键词2"]}，keywords 至少 1 个，必须是标准答案中必然出现的关键词或计算结果，用于自动判分。
+3. solution 必须写出分步列式计算过程（如 15 - 6 = 9）与完整答语，说明每一步求的是什么。`
+    : ''
+  const system = `${SYSTEM_QUESTION_FORMAT}${mathWordProblemRule}\n\n本次出题题型固定为：${typeFormatGuide(type)}。\n输出 JSON 格式必须为：{"items":[{"type":"${type}","difficulty":1,"stem":"题干","options":...,"answer":...,"solution":"解析","score":2}]}。`
   const lines = [
     `请为小学${subjectName}生成 ${count} 道全新的题目。`,
     `年级：${GRADE_NAMES[input.grade - 1] ?? `${input.grade}年级`}`,
@@ -417,6 +434,9 @@ export async function generateQuestionsWithAi(input: AiGenerateInput): Promise<A
     `难度要求：${AI_DIFFICULTY_LABELS[difficultyLevel] ?? difficultyLevel} —— ${difficultyGuide}`,
     `知识点/主题要求：${input.topic?.trim() || '按对应年级与册次教材同步知识点，可覆盖多个重点知识点'}`
   ]
+  if (isMathShortAnswer) {
+    lines.push('题型要求：数学应用题（带生活情境的解决问题），题干必须给出完整情境与问题，答案必须包含 keywords 关键词数组，解析必须给出分步算式与答语。')
+  }
   if (references.length > 0) {
     lines.push(
       `参考以下已有题目生成更难的同类新题（保持相同学科、年级与题型，知识点相近，但数字/情境/设问方式必须变化，不得照抄原题，难度要高于参考题）：`
@@ -460,7 +480,8 @@ export async function generateQuestionsWithAi(input: AiGenerateInput): Promise<A
         source: input.source?.trim() || 'AI 出题',
         difficulty: defaultDifficulty,
         score: 2,
-        forceType: true
+        forceType: true,
+        requireKeywords: isMathShortAnswer
       })
       const fingerprint = fingerprintOf({
         subjectId: item.subjectId,

@@ -37,7 +37,7 @@ function log(...args: unknown[]): void {
 
 const mockState: {
   modifyMode: 'ok' | 'invalid' | 'badjson' | '429' | '500' | 'missing'
-  generateMode: 'ok' | 'invalid' | 'badjson' | '429' | '500'
+  generateMode: 'ok' | 'invalid' | 'badjson' | '429' | '500' | 'missingkeywords'
   counter: number
 } = {
   modifyMode: 'ok',
@@ -171,16 +171,32 @@ const mockServer = http.createServer((req, res) => {
       }
       const countMatch = /数量：(\d+)\s*道/.exec(userText)
       const count = Math.min(10, Math.max(1, Number(countMatch?.[1] ?? 1)))
+      const isShortAnswer = userText.includes('（short_answer）')
       const items = Array.from({ length: count }, (_, index) => {
         const num = mockState.counter++
-        const item = {
-          type: 'single',
-          difficulty: 3,
-          stem: `【AI出题${num}】新生成的应用题${index + 1}：小明买了 3 盒铅笔，每盒 ${num} 支，一共多少支？`,
-          options: ['选项甲', '选项乙', '选项丙', '选项丁'],
-          answer: 1,
-          solution: `AI 解析 ${num}：3 × ${num} = ${3 * num}（支），选择 B。`,
-          score: 2
+        const item = isShortAnswer
+          ? {
+              type: 'short_answer',
+              difficulty: 3,
+              stem: `【AI出题${num}】新生成的应用题${index + 1}：果园里有 45 个苹果，平均分给 ${num} 个小朋友，每人分到多少个苹果？请列式解答。`,
+              answer: {
+                reference: `每人分到 ${Math.floor(45 / num)} 个苹果。`,
+                keywords: ['平均分', String(Math.floor(45 / num))]
+              },
+              solution: `AI 解析 ${num}：45 ÷ ${num} = ${Math.floor(45 / num)}（个），答：每人分到 ${Math.floor(45 / num)} 个苹果。`,
+              score: 5
+            }
+          : {
+              type: 'single',
+              difficulty: 3,
+              stem: `【AI出题${num}】新生成的应用题${index + 1}：小明买了 3 盒铅笔，每盒 ${num} 支，一共多少支？`,
+              options: ['选项甲', '选项乙', '选项丙', '选项丁'],
+              answer: 1,
+              solution: `AI 解析 ${num}：3 × ${num} = ${3 * num}（支），选择 B。`,
+              score: 2
+            }
+        if (mockState.generateMode === 'missingkeywords' && isShortAnswer) {
+          return { ...item, answer: { reference: '每人分到一些苹果。' } }
         }
         if (mockState.generateMode === 'invalid' && index === 1) {
           return { ...item, solution: '' }
@@ -667,6 +683,93 @@ test('AI 出题：预览不入库、强制带答案解析、确认后写入用�
   assert.equal(mixed.items[0].ok, true)
   assert.equal(mixed.items[1].ok, false)
   assert.match(mixed.items[1].error ?? '', /缺少解析/)
+})
+
+test('AI 出题：数学简答/应用题强制生成带情境的应用题并给出关键词答案与解析', async () => {
+  mockState.generateMode = 'ok'
+  capturedRequests.length = 0
+  const generated = await callOk<{
+    items: Array<{
+      ok: boolean
+      error?: string
+      item?: {
+        type: string
+        subjectId: number
+        grade: number
+        stem: string
+        answer: unknown
+        solution: string
+      }
+    }>
+  }>(IPC.questionAiGenerate, {
+    token,
+    subjectId: 2,
+    grade: 3,
+    term: 'all',
+    type: 'short_answer',
+    count: 2,
+    difficultyLevel: 'improve',
+    topic: '两步计算应用题',
+    profileId: profileA
+  })
+  assert.equal(capturedRequests.length, 1)
+  const prompt = ((capturedRequests[0].body.messages as Array<{ content: string }>) ?? [])
+    .map((item) => item.content)
+    .join('\n')
+  assert.match(prompt, /数学应用题/)
+  assert.match(prompt, /生活情境|情境/)
+  assert.match(prompt, /keywords/)
+  assert.match(prompt, /reference/)
+  assert.match(prompt, /解析/)
+  assert.equal(generated.items.length, 2)
+  for (const entry of generated.items) {
+    assert.equal(entry.ok, true, entry.error)
+    assert.ok(entry.item)
+    assert.equal(entry.item!.type, 'short_answer')
+    assert.equal(entry.item!.subjectId, 2)
+    assert.equal(entry.item!.grade, 3)
+    const answer = entry.item!.answer as { reference?: string; keywords?: string[] }
+    assert.ok(typeof answer.reference === 'string' && answer.reference.length > 0)
+    assert.ok(Array.isArray(answer.keywords) && answer.keywords.length > 0)
+    assert.ok(entry.item!.solution.length > 0)
+  }
+  const first = generated.items[0].item!
+  assert.equal(first.type, 'short_answer')
+  assert.match(first.stem, /平均分|苹果/)
+
+  // AI 返回缺少关键词的数学应用题时拒绝该题
+  mockState.generateMode = 'missingkeywords'
+  const missingKeywords = await callOk<{
+    items: Array<{ ok: boolean; error?: string }>
+  }>(IPC.questionAiGenerate, {
+    token,
+    subjectId: 2,
+    grade: 3,
+    type: 'short_answer',
+    count: 1,
+    difficultyLevel: 'improve',
+    profileId: profileA
+  })
+  assert.equal(missingKeywords.items.length, 1)
+  assert.equal(missingKeywords.items[0].ok, false)
+  assert.match(missingKeywords.items[0].error ?? '', /关键词/)
+  mockState.generateMode = 'ok'
+
+  // 语文简答不追加数学应用题专项要求
+  capturedRequests.length = 0
+  await callOk<{ items: unknown[] }>(IPC.questionAiGenerate, {
+    token,
+    subjectId: 1,
+    grade: 3,
+    type: 'short_answer',
+    count: 1,
+    difficultyLevel: 'improve',
+    profileId: profileA
+  })
+  const chinesePrompt = ((capturedRequests[0].body.messages as Array<{ content: string }>) ?? [])
+    .map((item) => item.content)
+    .join('\n')
+  assert.ok(!chinesePrompt.includes('数学应用题专项要求'))
 })
 
 test('AI 出题失败提示：429/500/JSON 不规范均返回中文错误且不入库', async () => {

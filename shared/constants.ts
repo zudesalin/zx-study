@@ -135,7 +135,7 @@ export const TYPES_BY_SUBJECT: Record<string, QuestionType[]> = {
     'sorting',
     'short_answer'
   ],
-  数学: ['single', 'multiple', 'judge', 'fill', 'calculation', 'matching', 'sorting'],
+  数学: ['single', 'multiple', 'judge', 'fill', 'short_answer', 'calculation', 'matching', 'sorting'],
   英语: ['single', 'multiple', 'judge', 'fill', 'cloze', 'matching', 'sorting', 'short_answer']
 }
 

@@ -51,12 +51,23 @@ async function waitReady() {
 }
 
 async function invoke(channel, payload) {
-  const res = await fetch(`${base}/api/invoke`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel, payload: payload ?? {} })
-  })
-  return res.json()
+  const body = JSON.stringify({ channel, payload: payload ?? {} })
+  // Windows 本机偶发瞬时 ENOBUFS，对连接失败做有限重试；HTTP 业务错误照常返回
+  let lastError
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(`${base}/api/invoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      })
+      return await res.json()
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)))
+    }
+  }
+  throw lastError
 }
 
 function sha256(file) {
@@ -441,6 +452,73 @@ test('新增题目进入练习（合并抽题）', async () => {
   assert.equal(loaded.code, 200)
   assert.equal(loaded.data.paper.questions[0].question.id, context.matchingId)
   assert.equal(loaded.data.paper.questions[0].question.origin, 'user')
+})
+
+test('数学应用题（简答）：管理端筛选、学生端题库、练习与组卷均可见', async () => {
+  const stats = await invoke('question:type-stats', { subjectId: 2, grade: 3 })
+  assert.equal(stats.code, 200)
+  const shortStat = stats.data.find((item) => item.type === 'short_answer')
+  assert.ok(shortStat && shortStat.count > 0, '数学三年级缺少简答/应用题')
+
+  const admin = await invoke('question:admin-page', {
+    token: context.token,
+    filter: { subjectId: 2, grade: 3, types: ['short_answer'], origin: 'bank', page: 1, pageSize: 5 }
+  })
+  assert.equal(admin.code, 200)
+  assert.ok(admin.data.total > 0, '管理端筛选不到数学应用题')
+  const sample = admin.data.items[0]
+  assert.equal(sample.type, 'short_answer')
+  assert.ok(sample.solution && sample.solution.length > 0)
+  const answer = sample.answer
+  assert.ok(answer && typeof answer.reference === 'string' && answer.reference.length > 0)
+  assert.ok(Array.isArray(answer.keywords) && answer.keywords.length > 0)
+
+  const browse = await invoke('question:page', {
+    subjectId: 2,
+    grade: 3,
+    types: ['short_answer'],
+    page: 1,
+    pageSize: 5
+  })
+  assert.equal(browse.code, 200)
+  assert.ok(browse.data.total > 0, '学生端题库筛选不到数学应用题')
+
+  const user = await invoke('user:create', { name: '数学应用题HTTP学生', grade: 3 })
+  assert.equal(user.code, 200)
+  const practice = await invoke('practice:create', {
+    userId: user.data.id,
+    subjectId: 2,
+    grade: 3,
+    types: ['short_answer'],
+    difficulties: [sample.difficulty],
+    count: 1,
+    mode: 'random'
+  })
+  assert.equal(practice.code, 200, practice.message)
+  assert.equal(practice.data.paper.questions.length, 1)
+  assert.equal(practice.data.paper.questions[0].question.type, 'short_answer')
+
+  const built = await invoke('print:build', {
+    userId: user.data.id,
+    source: {
+      kind: 'bank',
+      filter: {
+        subjectId: 2,
+        grade: 3,
+        types: ['short_answer'],
+        difficulties: [sample.difficulty],
+        keyword: sample.stem
+      },
+      limit: 2
+    },
+    options: {}
+  })
+  assert.equal(built.code, 200, built.message)
+  const printed = JSON.stringify(built.data)
+  assert.ok(
+    admin.data.items.some((item) => printed.includes(item.stem)),
+    '组卷/打印未包含数学应用题'
+  )
 })
 
 test('新增题目进入组卷/打印（bank 来源合并抽题）', async () => {
