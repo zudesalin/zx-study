@@ -211,6 +211,7 @@ function defaultAnswer(type: QuestionType): unknown {
     case 'fill':
     case 'cloze':
     case 'sorting':
+    case 'pinyin_word':
       return []
     case 'matching':
       return {}

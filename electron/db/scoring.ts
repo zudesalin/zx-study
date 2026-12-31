@@ -106,6 +106,14 @@ export function scoreAnswer(
       return matchOne(expected, actual) ? { isCorrect: true, score: fullScore } : wrong
     }
 
+    case 'pinyin_word': {
+      const expectedList = toArray(expected).map((item) => String(item))
+      const actualList = Array.isArray(actual) ? actual.map((item) => String(item ?? '')) : toArray(actual).map((item) => String(item ?? ''))
+      if (expectedList.length === 0 || actualList.length !== expectedList.length) return wrong
+      const allCorrect = expectedList.every((item, index) => matchOne(item, actualList[index]))
+      return allCorrect ? { isCorrect: true, score: fullScore } : wrong
+    }
+
     case 'matching': {
       if (!expected || typeof expected !== 'object' || !actual || typeof actual !== 'object') {
         return wrong

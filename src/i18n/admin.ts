@@ -1,3 +1,10 @@
+import {
+  IMPORT_CSV_FILENAME,
+  IMPORT_CSV_TEMPLATE,
+  IMPORT_FIELD_DOCS,
+  IMPORT_TYPE_DOCS
+} from '@shared/import-samples'
+
 export const admin = {
   title: '题库管理',
   desc: '查看、录入和批量导入题目。题库保存在本机，不会上传。',
@@ -34,19 +41,14 @@ export const admin = {
   saveSuccess: '题目已保存',
   deleteSuccess: '题目已删除',
   importTitle: '批量导入题目',
-  importDesc: '支持 CSV、JSON、Word（.docx）文件与粘贴文本导入；先预览确认，再写入用户题库并与内置题库合并。',
+  importDesc:
+    '支持 CSV、JSON、Word（.docx）文件与粘贴文本导入，覆盖全部 10 种题型；先预览确认，再写入用户题库并与内置题库合并。',
   importFieldsTitle: '字段说明',
-  importFields: [
-    'subject：学科（语文 / 数学 / 英语）',
-    'grade：年级（1-6）',
-    'type：题型（单选/多选/判断/填空/完形/连线/排序/计算/看拼音写词语/简答）',
-    'stem：题干',
-    'options：选项，用 | 分隔或填 JSON；连线/看拼音写词语填 JSON；也可用「选项A」到「选项F」独立列',
-    'answer：答案，单选/多选可填字母（如 B、A,C）；判断填 正确/错误；填空多空用 | 分隔',
-    'solution：解析（必填，缺少解析的条目不会入库）',
-    'difficulty：难度 1-3（可选）',
-    'source：来源（可选，默认批量导入）'
-  ],
+  importFields: IMPORT_FIELD_DOCS,
+  importTypesTitle: '支持题型与格式',
+  importTypeDocs: IMPORT_TYPE_DOCS,
+  importRequiredNote:
+    '每条题目必须填写 学科、年级、题型、答案与解析；缺少任一项或题型/答案格式不对的条目会列在错误中，不会入库。',
   chooseFile: '选择文件',
   dropHint: '或把 CSV / JSON / Word(.docx) 文件拖到这里',
   previewTitle: '数据预览',
@@ -61,9 +63,8 @@ export const admin = {
   noErrors: '没有失败记录',
   reselect: '重新选择文件',
   templateDownload: '下载 CSV 模板',
-  templateFileName: '题库导入模板.csv',
-  templateContent:
-    'subject,grade,type,stem,options,answer,solution,difficulty\n数学,3,calculation,计算：24 × 6 = ____,,144,24 × 6 = 144,1\n语文,2,fill,补全成语：画蛇添（____）,,足,画蛇添足,1\n英语,3,single,It is ____ apple.,a|an|the|/,1,apple 以元音音素开头用 an,1',
+  templateFileName: IMPORT_CSV_FILENAME,
+  templateContent: IMPORT_CSV_TEMPLATE,
   emptyTitle: '题库还没有内容',
   emptyHint: '点击右上角新增题目，或切换到批量导入。',
   pageInfo: (page: number, pages: number) => `第 ${page} / ${pages} 页`

@@ -174,7 +174,7 @@ import { contentApi, questionApi } from '@/api'
 import { useAuthStore } from '@/stores/auth.store'
 import { usePracticeStore } from '@/stores/practice.store'
 import { t } from '@/i18n'
-import { ALL_TYPES, STAGE_CONFIG } from '@shared/constants'
+import { ALL_TYPES, STAGE_CONFIG, TYPES_BY_SUBJECT } from '@shared/constants'
 import { QUESTION_PARAMS } from '@shared/question-params'
 import type { CustomPracticeConfig, QuestionType, Subject } from '@shared/types'
 
@@ -183,12 +183,6 @@ const route = useRoute()
 const toast = useToast()
 const auth = useAuthStore()
 const practiceStore = usePracticeStore()
-
-const TYPES_BY_SUBJECT: Record<string, QuestionType[]> = {
-  语文: ['single', 'multiple', 'judge', 'fill', 'cloze', 'matching', 'sorting', 'short_answer'],
-  数学: ['single', 'multiple', 'judge', 'fill', 'calculation', 'matching', 'sorting'],
-  英语: ['single', 'multiple', 'judge', 'fill', 'cloze', 'matching', 'sorting', 'short_answer']
-}
 
 const initialSubjectName = computed(() => {
   const allowed = STAGE_CONFIG.primary.subjectsByGrade[auth.currentUser?.grade ?? 1] ?? []

@@ -36,6 +36,8 @@ const HEADER_ALIASES: Record<string, string> = {
   解析: 'solution',
   解答: 'solution',
   分析: 'solution',
+  参考解析: 'solution',
+  答案解析: 'solution',
   solution: 'solution',
   难度: 'difficulty',
   difficulty: 'difficulty',
@@ -51,18 +53,26 @@ const HEADER_ALIASES: Record<string, string> = {
   选项d: 'optionD',
   选项e: 'optionE',
   选项f: 'optionF',
+  选项g: 'optionG',
+  选项h: 'optionH',
   optiona: 'optionA',
   optionb: 'optionB',
   optionc: 'optionC',
   optiond: 'optionD',
   optione: 'optionE',
   optionf: 'optionF',
+  optiong: 'optionG',
+  optionh: 'optionH',
   option_a: 'optionA',
   option_b: 'optionB',
   option_c: 'optionC',
   option_d: 'optionD',
   option_e: 'optionE',
-  option_f: 'optionF'
+  option_f: 'optionF',
+  option_g: 'optionG',
+  option_h: 'optionH',
+  左项: 'left',
+  右项: 'right'
 }
 
 const TYPE_ALIASES: Record<string, QuestionType> = {
@@ -71,42 +81,72 @@ const TYPE_ALIASES: Record<string, QuestionType> = {
   judge: 'judge',
   fill: 'fill',
   short_answer: 'short_answer',
+  'short-answer': 'short_answer',
+  shortanswer: 'short_answer',
   cloze: 'cloze',
   matching: 'matching',
+  match: 'matching',
   sorting: 'sorting',
+  sort: 'sorting',
   calculation: 'calculation',
+  calc: 'calculation',
   pinyin_word: 'pinyin_word',
+  pinyinword: 'pinyin_word',
   单选: 'single',
   单选题: 'single',
-  选择: 'single',
-  选择题: 'single',
+  单项: 'single',
   单项选择: 'single',
   单项选择题: 'single',
+  选择: 'single',
+  选择题: 'single',
+  单项选择题目: 'single',
+  singlechoice: 'single',
   多选: 'multiple',
   多选题: 'multiple',
   多项选择: 'multiple',
   多项选择题: 'multiple',
+  不定项: 'multiple',
+  不定项选择: 'multiple',
+  不定项选择题: 'multiple',
+  multiplechoice: 'multiple',
   判断: 'judge',
   判断题: 'judge',
+  是非题: 'judge',
+  truefalse: 'judge',
   填空: 'fill',
   填空题: 'fill',
+  blank: 'fill',
   简答: 'short_answer',
   简答题: 'short_answer',
+  解答: 'short_answer',
+  解答题: 'short_answer',
+  应用: 'short_answer',
+  应用题: 'short_answer',
+  操作: 'short_answer',
+  操作题: 'short_answer',
+  综合: 'short_answer',
+  综合题: 'short_answer',
+  主观题: 'short_answer',
+  材料题: 'short_answer',
   问答: 'short_answer',
   问答题: 'short_answer',
   完形填空: 'cloze',
   完型填空: 'cloze',
   完形: 'cloze',
+  完型: 'cloze',
   连线: 'matching',
   连线题: 'matching',
   匹配: 'matching',
   匹配题: 'matching',
+  配对: 'matching',
+  配对题: 'matching',
   排序: 'sorting',
   排序题: 'sorting',
   计算: 'calculation',
   计算题: 'calculation',
   看拼音写词语: 'pinyin_word',
   看拼音: 'pinyin_word',
+  看拼音写词: 'pinyin_word',
   拼音写词语: 'pinyin_word'
 }
 
@@ -158,7 +198,7 @@ function normalizeRow(raw: Record<string, unknown>): Record<string, unknown> {
   for (const [key, value] of Object.entries(raw)) {
     const normalizedKey = key.trim()
     const mapped = HEADER_ALIASES[normalizedKey] ?? HEADER_ALIASES[normalizedKey.toLowerCase()] ?? normalizedKey
-    if (/^option[A-F]$/.test(mapped)) {
+    if (/^option[A-H]$/.test(mapped)) {
       optionCells[mapped] = value === undefined || value === null ? '' : String(value).trim()
     } else {
       result[mapped] = value
@@ -174,12 +214,21 @@ function normalizeRow(raw: Record<string, unknown>): Record<string, unknown> {
 }
 
 function splitList(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((item) => String(item)).filter((item) => item.length > 0)
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter((item) => item.length > 0)
   if (typeof value !== 'string') return []
   const text = value.trim()
   if (!text) return []
   return text
-    .split(/\s*[|｜,，;；]\s*/)
+    .split(/\s*[|｜,，;；、]\s*/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function splitKeywords(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean)
+  if (typeof value !== 'string') return []
+  return value
+    .split(/[\n|｜,，;；、]+/)
     .map((item) => item.trim())
     .filter(Boolean)
 }
@@ -193,6 +242,17 @@ function splitPipeList(value: unknown): string[] {
     .filter(Boolean)
 }
 
+function parseJsonArrayString(value: string): unknown[] | null {
+  const text = value.trim()
+  if (!text.startsWith('[')) return null
+  try {
+    const parsed = JSON.parse(text)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 function parseOptions(value: unknown): unknown {
   if (value === undefined || value === null || value === '') return null
   if (typeof value !== 'string') return value
@@ -202,7 +262,7 @@ function parseOptions(value: unknown): unknown {
     try {
       return JSON.parse(text)
     } catch {
-      // 回退为竖线分隔列表
+      throw new Error('选项 JSON 格式不正确，请检查引号、括号与逗号')
     }
   }
   return splitPipeList(text)
@@ -212,11 +272,11 @@ function mapChoiceIndex(token: string, options: unknown): number | null {
   const text = token.trim()
   if (!text) return null
   if (/^[A-Ha-h]$/.test(text)) return text.toUpperCase().charCodeAt(0) - 65
-  if (/^\d+$/.test(text)) return Number(text)
   if (Array.isArray(options)) {
     const index = options.findIndex((item) => String(item).trim() === text)
     if (index >= 0) return index
   }
+  if (/^\d+$/.test(text)) return Number(text)
   return null
 }
 
@@ -225,57 +285,193 @@ function parseSingleOrJudgeAnswer(
   raw: unknown,
   options: unknown
 ): number {
-  if (typeof raw === 'number') return raw
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw)) throw new Error('答案格式不正确')
+    return raw
+  }
   const text = String(raw).trim()
+  if (!text) throw new Error('答案为空')
   if (type === 'judge') {
     if (/^(对|正确|√|✓|是|true|t|a|0)$/i.test(text)) return 0
     if (/^(错|错误|×|✗|x|否|false|f|b|1)$/i.test(text)) return 1
-    if (/^\d+$/.test(text)) return Number(text) === 0 ? 0 : 1
-    return 1
+    throw new Error(`判断答案无法识别：${text}（请填写 正确/错误 或 对/错）`)
   }
-  const mapped = mapChoiceIndex(text.replace(/^([A-Ha-h])[.、．:：)）]\s*.*$/, '$1'), options)
-  if (mapped !== null) return mapped
-  return -1
+  const normalized = text.replace(/^([A-Ha-h])[.、．:：)）]\s*.*$/, '$1')
+  const mapped = mapChoiceIndex(normalized, options)
+  if (mapped === null) {
+    throw new Error(`单选答案无法识别：${text}（请填写选项字母如 A，或序号 0）`)
+  }
+  return mapped
 }
 
 function parseMultipleAnswer(raw: unknown, options: unknown): number[] {
+  const result: number[] = []
   if (Array.isArray(raw)) {
-    const result: number[] = []
     for (const item of raw) {
       if (typeof item === 'number') {
         result.push(item)
         continue
       }
       const mapped = mapChoiceIndex(String(item), options)
-      if (mapped !== null) result.push(mapped)
+      if (mapped === null) throw new Error(`多选答案包含无法识别的项：${String(item)}`)
+      result.push(mapped)
     }
-    return result
-  }
-  const text = String(raw).trim()
-  if (/^[A-Ha-h\s,，、|｜;；]+$/.test(text)) {
-    const letters = text.match(/[A-Ha-h]/g) ?? []
-    if (letters.length > 0) {
-      return letters.map((letter) => letter.toUpperCase().charCodeAt(0) - 65)
+  } else {
+    const text = String(raw).trim()
+    if (!text) throw new Error('答案为空')
+    const arrayValue = parseJsonArrayString(text)
+    if (arrayValue) return parseMultipleAnswer(arrayValue, options)
+    if (/^([A-Ha-h][\s,，、|｜;；]*)+$/.test(text)) {
+      const letters = text.match(/[A-Ha-h]/g) ?? []
+      if (letters.length > 0) {
+        return letters.map((letter) => letter.toUpperCase().charCodeAt(0) - 65)
+      }
+    }
+    for (const part of splitList(text)) {
+      const mapped = mapChoiceIndex(part, options)
+      if (mapped === null) {
+        throw new Error(`多选答案包含无法识别的项：${part}（请填写选项字母如 A,C）`)
+      }
+      result.push(mapped)
     }
   }
-  const parts = splitList(text)
-  const result: number[] = []
-  for (const part of parts) {
-    const mapped = mapChoiceIndex(part, options)
-    if (mapped !== null) result.push(mapped)
-  }
+  if (result.length === 0) throw new Error('多选答案为空（请填写选项字母如 A,C）')
   return result
 }
 
 function parseSortingAnswer(raw: unknown, options: unknown): string[] {
-  const tokens = Array.isArray(raw) ? raw.map((item) => String(item).trim()) : splitList(raw)
-  if (Array.isArray(options) && tokens.length > 0 && tokens.every((item) => /^[A-Ha-h]$/.test(item))) {
-    return tokens.map((letter) => {
+  const optionList = Array.isArray(options) ? options.map((item) => String(item).trim()) : []
+  let tokens: string[]
+  if (Array.isArray(raw)) {
+    tokens = raw.map((item) => String(item).trim()).filter(Boolean)
+  } else {
+    const text = String(raw).trim()
+    if (!text) throw new Error('答案为空')
+    const arrayValue = parseJsonArrayString(text)
+    if (arrayValue) {
+      tokens = arrayValue.map((item) => String(item).trim()).filter(Boolean)
+    } else {
+      const normalized = text.replace(/\s*(?:→|->|=>|＞|>)\s*/g, '|')
+      tokens = splitList(normalized)
+      if (tokens.length === 1 && /^[A-Ha-h]+$/.test(tokens[0]) && tokens[0].length > 1) {
+        tokens = tokens[0].split('')
+      }
+      if (tokens.length === 1 && /\s/.test(text)) {
+        const spaced = text.split(/\s+/).filter(Boolean)
+        if (
+          spaced.length > 1 &&
+          spaced.every(
+            (item) => optionList.includes(item) || /^[A-Ha-h]$/.test(item) || /^\d+$/.test(item)
+          )
+        ) {
+          tokens = spaced
+        }
+      }
+    }
+  }
+  if (tokens.length === 0) throw new Error('排序答案为空')
+  if (optionList.length > 0 && tokens.every((item) => /^[A-Ha-h]$/.test(item))) {
+    const mapped = tokens.map((letter) => {
       const index = letter.toUpperCase().charCodeAt(0) - 65
-      return index >= 0 && index < options.length ? String(options[index]).trim() : letter
+      return index >= 0 && index < optionList.length ? optionList[index] : letter
     })
+    if (mapped.every((item) => optionList.includes(item))) return mapped
   }
   return tokens
+}
+
+function resolveMatchingKey(token: string, left: string[]): string | null {
+  const text = token.trim()
+  if (!text) return null
+  const exact = left.findIndex((item) => item.trim() === text)
+  if (exact >= 0) return String(exact)
+  if (/^[A-Ha-h]$/.test(text)) {
+    const index = text.toUpperCase().charCodeAt(0) - 65
+    if (index >= 0 && (left.length === 0 || index < left.length)) return String(index)
+  }
+  if (/^\d+$/.test(text)) return String(Number(text))
+  return null
+}
+
+function resolveMatchingValue(token: string, right: string[]): string {
+  const text = token.trim()
+  if (right.length > 0 && !right.includes(text)) {
+    if (/^[A-Ha-h]$/.test(text)) {
+      const index = text.toUpperCase().charCodeAt(0) - 65
+      if (index >= 0 && index < right.length) return right[index]
+    }
+    if (/^\d+$/.test(text)) {
+      const index = Number(text)
+      if (index >= 0 && index < right.length) return right[index]
+    }
+    throw new Error(`连线题答案无法匹配右项：${text}（可选：${right.join('、')}）`)
+  }
+  return text
+}
+
+function parseMatchingAnswer(raw: unknown, options: unknown): QuestionAnswer {
+  const optionRecord =
+    options && typeof options === 'object' && !Array.isArray(options)
+      ? (options as { left?: unknown; right?: unknown })
+      : null
+  const left = Array.isArray(optionRecord?.left)
+    ? (optionRecord!.left as unknown[]).map((item) => String(item).trim())
+    : []
+  const right = Array.isArray(optionRecord?.right)
+    ? (optionRecord!.right as unknown[]).map((item) => String(item).trim())
+    : []
+  let source: unknown = raw
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    if (!text) throw new Error('答案为空')
+    if (text.startsWith('{')) {
+      try {
+        source = JSON.parse(text)
+      } catch {
+        throw new Error('连线题答案 JSON 格式不正确')
+      }
+    } else {
+      const pairs = splitPipeList(text)
+      if (pairs.length > 0 && pairs.some((pair) => /[:：=→]|->/.test(pair))) {
+        const result: Record<string, string> = {}
+        for (const pair of pairs) {
+          const parts = pair.split(/\s*(?:[:：=→]|->)\s*/)
+          if (parts.length < 2) {
+            throw new Error(`连线题答案格式不正确：${pair}（请写成 左项:右项，多组用 | 分隔）`)
+          }
+          const key = resolveMatchingKey(parts[0], left)
+          if (key === null) throw new Error(`连线题答案无法匹配左项：${parts[0].trim()}`)
+          result[key] = resolveMatchingValue(parts.slice(1).join(':'), right)
+        }
+        return result
+      }
+      if (left.length > 0 && pairs.length === left.length) {
+        const result: Record<string, string> = {}
+        pairs.forEach((value, index) => {
+          result[String(index)] = resolveMatchingValue(value, right)
+        })
+        return result
+      }
+      source = text
+    }
+  }
+  if (source && typeof source === 'object' && !Array.isArray(source)) {
+    const result: Record<string, string> = {}
+    for (const [keyRaw, valueRaw] of Object.entries(source as Record<string, unknown>)) {
+      const key = resolveMatchingKey(keyRaw, left)
+      if (key === null) throw new Error(`连线题答案无法匹配左项：${keyRaw}`)
+      result[key] = resolveMatchingValue(String(valueRaw), right)
+    }
+    return result
+  }
+  if (Array.isArray(source)) {
+    const result: Record<string, string> = {}
+    source.forEach((value, index) => {
+      result[String(index)] = resolveMatchingValue(String(value), right)
+    })
+    return result
+  }
+  throw new Error('连线题答案格式不正确（请写成 左项:右项|左项:右项 或 JSON 对象）')
 }
 
 function parseAnswer(
@@ -294,6 +490,10 @@ function parseAnswer(
     return parseMultipleAnswer(raw, options)
   }
   if (type === 'fill' || type === 'cloze' || type === 'pinyin_word') {
+    if (typeof raw === 'string') {
+      const arrayValue = parseJsonArrayString(raw)
+      if (arrayValue) return arrayValue.map((item) => String(item))
+    }
     return splitList(raw)
   }
   if (type === 'sorting') {
@@ -304,40 +504,49 @@ function parseAnswer(
     return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : text
   }
   if (type === 'matching') {
-    if (typeof raw === 'object') return raw as QuestionAnswer
-    const text = String(raw).trim()
-    if (text.startsWith('{')) {
-      try {
-        return JSON.parse(text) as QuestionAnswer
-      } catch {
-        throw new Error('连线题答案 JSON 格式不正确')
-      }
-    }
-    const pairs = splitPipeList(text)
-    const result: Record<string, string> = {}
-    pairs.forEach((pair, index) => {
-      const parts = pair.split(/\s*[:：]\s*/)
-      if (parts.length >= 2) result[parts[0].trim()] = parts.slice(1).join(':').trim()
-      else if (parts[0].trim()) result[String(index)] = parts[0].trim()
-    })
-    return result
+    return parseMatchingAnswer(raw, options)
   }
   if (type === 'short_answer') {
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as QuestionAnswer
+    let payload: { reference?: unknown; keywords?: unknown } | null = null
+    if (typeof raw === 'object' && !Array.isArray(raw)) {
+      payload = raw as { reference?: unknown; keywords?: unknown }
+    } else if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          payload = parsed as { reference?: unknown; keywords?: unknown }
+        }
+      } catch {
+        throw new Error('简答题答案 JSON 格式不正确')
+      }
+    }
+    const extraKeywords = splitKeywords(keywordsValue)
+    if (payload) {
+      const reference = String(payload.reference ?? '').trim()
+      if (!reference) throw new Error('答案为空')
+      const payloadKeywords = splitKeywords(payload.keywords)
+      return {
+        reference,
+        keywords: Array.from(new Set([...payloadKeywords, ...extraKeywords]))
+      }
+    }
     const reference = String(raw).trim()
-    const keywords = keywordsValue === undefined ? [] : splitList(keywordsValue)
-    return { reference, keywords }
+    if (!reference) throw new Error('答案为空')
+    return { reference, keywords: extraKeywords }
   }
   if (raw && typeof raw === 'object') return raw as QuestionAnswer
   return { reference: String(raw), keywords: [] }
 }
 
 export function parseGradeValue(value: unknown): number {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
+    throw new Error('缺少年级（grade），请填写 1-6 年级或 一年级…六年级')
+  }
   if (typeof value === 'number') {
     if (Number.isInteger(value) && value >= 1 && value <= 6) return value
     throw new Error('年级不合法（应为 1-6 年级）')
   }
-  const text = String(value ?? '').trim()
+  const text = String(value).trim()
   if (/^[1-6]$/.test(text)) return Number(text)
   const cnMatch = /^([一二三四五六])(?:年级)?$/.exec(text)
   if (cnMatch) return GRADE_CN[cnMatch[1]]
@@ -362,7 +571,8 @@ function resolveSubjectId(
   subjectByName: Map<string, number>,
   subjectById: Map<number, number>
 ): number {
-  const raw = value === undefined || value === null || String(value).trim() === '' ? '数学' : String(value).trim()
+  const raw = value === undefined || value === null ? '' : String(value).trim()
+  if (!raw) throw new Error('缺少学科（subject），请填写：语文 / 数学 / 英语')
   const byAlias = SUBJECT_ALIASES[raw.toLowerCase()] ?? SUBJECT_ALIASES[raw] ?? raw
   const byName = subjectByName.get(byAlias)
   if (byName) return byName
@@ -374,9 +584,19 @@ function resolveSubjectId(
 }
 
 export function resolveQuestionType(value: unknown): QuestionType {
-  const key = normalizeTypeKey(value ?? '单选')
+  const raw = String(value ?? '').trim()
+  if (!raw) {
+    throw new Error(
+      '缺少题型（type），请填写：单选/多选/判断/填空/完形填空/连线/排序/计算/看拼音写词语/简答（解答题/应用题/操作题）'
+    )
+  }
+  const key = normalizeTypeKey(raw)
   const type = TYPE_ALIASES[key]
-  if (!type) throw new Error(`未知题型：${String(value ?? '').trim() || '空'}（支持 单选/多选/判断/填空/完形/连线/排序/计算/看拼音写词语/简答）`)
+  if (!type) {
+    throw new Error(
+      `未知题型：${raw}（支持 单选/多选/判断/填空/完形填空/连线/排序/计算/看拼音写词语/简答，简答也可写 解答题/应用题/操作题/综合题）`
+    )
+  }
   return type
 }
 
@@ -394,7 +614,7 @@ function prepareImportRow(
   const row = normalizeRow(raw)
   const subjectId = resolveSubjectId(row.subject, subjectByName, subjectById)
   const type = resolveQuestionType(row.type)
-  const grade = parseGradeValue(row.grade ?? 1)
+  const grade = parseGradeValue(row.grade)
   const stem = String(row.stem ?? '').trim()
   if (!stem) throw new Error('题干为空')
 
@@ -594,6 +814,8 @@ const META_LABEL_MAP: Record<string, string> = {
   解析: 'solution',
   解答: 'solution',
   分析: 'solution',
+  参考解析: 'solution',
+  答案解析: 'solution',
   solution: 'solution',
   年级: 'grade',
   grade: 'grade',
@@ -612,16 +834,9 @@ const META_LABEL_MAP: Record<string, string> = {
   关键词: 'keywords',
   keywords: 'keywords',
   选项: 'options',
-  options: 'options'
-}
-
-function parseInlineOptions(value: string): unknown {
-  const text = value.trim()
-  if (!text) return null
-  if (text.startsWith('{') || text.startsWith('[')) {
-    return text
-  }
-  return text
+  options: 'options',
+  左项: 'left',
+  右项: 'right'
 }
 
 function parseTextQuestions(text: string): Record<string, unknown>[] {
@@ -632,7 +847,7 @@ function parseTextQuestions(text: string): Record<string, unknown>[] {
     const lines = block.split('\n')
     const stemLines: string[] = []
     const optionMap: Record<string, string> = {}
-    let optionsRaw: unknown = null
+    let optionsRaw: string | null = null
     const meta: Record<string, string> = {}
     let currentField: string | null = 'stem'
     let currentOption: string | null = null
@@ -658,13 +873,17 @@ function parseTextQuestions(text: string): Record<string, unknown>[] {
         }
         continue
       }
-      const optionMatch = /^([A-Ha-h])\s*[.、．:：)）]\s*(.+)$/.exec(trimmed)
-      if (optionMatch) {
-        const letter = optionMatch[1].toUpperCase()
-        optionMap[letter] = optionMatch[2].trim()
-        currentField = 'option'
-        currentOption = letter
-        continue
+      const inFreeText =
+        currentField === 'answer' || currentField === 'solution' || currentField === 'keywords'
+      if (!inFreeText) {
+        const optionMatch = /^([A-Ha-h])\s*[.、．:：)）]\s*(.+)$/.exec(trimmed)
+        if (optionMatch) {
+          const letter = optionMatch[1].toUpperCase()
+          optionMap[letter] = optionMatch[2].trim()
+          currentField = 'option'
+          currentOption = letter
+          continue
+        }
       }
       const labelMatch = /^([A-Za-z\u4e00-\u9fa5]+)\s*[:：]\s*(.*)$/.exec(trimmed)
       if (labelMatch) {
@@ -672,12 +891,7 @@ function parseTextQuestions(text: string): Record<string, unknown>[] {
         if (mapped) {
           const value = labelMatch[2].trim()
           if (mapped === 'options') {
-            optionsRaw = parseInlineOptions(value)
-            if (typeof optionsRaw === 'string') {
-              const inline = parseOptions(optionsRaw)
-              if (inline && typeof inline === 'object' && !Array.isArray(inline)) optionsRaw = inline
-              else if (Array.isArray(inline) && inline.length > 0) optionsRaw = inline
-            }
+            optionsRaw = value || null
             currentField = null
           } else if (mapped === 'stem') {
             if (value) stemLines.push(value)
@@ -707,21 +921,26 @@ function parseTextQuestions(text: string): Record<string, unknown>[] {
 
     let options: unknown = null
     if (optionsRaw !== null) {
-      options = parseOptions(optionsRaw)
+      options = optionsRaw
+    } else if (meta.left !== undefined || meta.right !== undefined) {
+      options = {
+        left: splitList(meta.left ?? ''),
+        right: splitList(meta.right ?? '')
+      }
     } else if (Object.keys(optionMap).length > 0) {
       const letters = Object.keys(optionMap).sort()
       options = letters.map((letter) => optionMap[letter])
     }
     rows.push({
-      subject: meta.subject ?? '数学',
-      grade: meta.grade ?? '1',
-      type: meta.type ?? '单选',
+      subject: meta.subject ?? '',
+      grade: meta.grade ?? '',
+      type: meta.type ?? '',
       stem: stemLines.join('\n').trim(),
       options,
       answer: meta.answer ?? '',
       solution: meta.solution ?? '',
       difficulty: meta.difficulty ?? '',
-      source: meta.source ?? '批量导入',
+      source: meta.source ?? '',
       score: meta.score ?? '',
       keywords: meta.keywords ?? ''
     })
@@ -782,7 +1001,6 @@ function parseRows(raw: string, fileName: string): {
     const rows = list
       .filter((item) => item && typeof item === 'object')
       .map(normalizeRow)
-      .filter((row) => String(row.stem ?? '').trim())
     return { rows, format }
   }
 
@@ -793,7 +1011,7 @@ function parseRows(raw: string, fileName: string): {
   if (result.errors.length > 0 && result.data.length === 0) {
     throw new ValidationError(`CSV 解析失败：${result.errors[0].message}`)
   }
-  const rows = result.data.map(normalizeRow).filter((row) => String(row.stem ?? '').trim())
+  const rows = result.data.map(normalizeRow)
   return { rows, format }
 }
 

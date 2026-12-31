@@ -19,7 +19,7 @@
       :correct-answer="correctAnswer"
       @update:model-value="onUpdate"
     />
-    <p v-else class="no-renderer">该题型请在打印卷中使用（看拼音写词语）。</p>
+    <p v-else class="no-renderer">该题型暂不支持在线作答（可在打印卷中使用）。</p>
   </div>
 </template>
 
@@ -38,6 +38,7 @@ import ShortAnswer from './ShortAnswer.vue'
 import Matching from './Matching.vue'
 import Sorting from './Sorting.vue'
 import Calculation from './Calculation.vue'
+import PinyinWord from './PinyinWord.vue'
 
 const props = defineProps<{
   question: Question
@@ -58,7 +59,8 @@ const componentMap: Partial<Record<QuestionType, Component>> = {
   cloze: Cloze,
   matching: Matching,
   sorting: Sorting,
-  calculation: Calculation
+  calculation: Calculation,
+  pinyin_word: PinyinWord
 }
 
 const inlineStem = computed<boolean>(

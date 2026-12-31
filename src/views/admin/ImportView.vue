@@ -81,15 +81,29 @@
               <ul class="field-list">
                 <li v-for="field in t.admin.importFields" :key="field">{{ field }}</li>
               </ul>
-              <p class="muted small">导入必须包含答案与解析（缺少答案或解析的条目会列入错误、不会入库）；支持单选/多选/判断/填空/完形/连线/排序/计算/看拼音写词语/简答。</p>
-              <button type="button" class="btn primary full" @click="downloadTemplate">
-                <i class="pi pi-download" />
-                <span>{{ t.admin.templateDownload }}</span>
-              </button>
-              <button type="button" class="btn full template-btn" @click="downloadJsonExample">
-                <i class="pi pi-download" />
-                <span>下载 JSON 示例（含多种题型）</span>
-              </button>
+              <h2 class="section-title">{{ t.admin.importTypesTitle }}</h2>
+              <ul class="field-list type-list">
+                <li v-for="item in t.admin.importTypeDocs" :key="item">{{ item }}</li>
+              </ul>
+              <p class="muted small">{{ t.admin.importRequiredNote }}</p>
+              <div class="sample-actions">
+                <button type="button" class="btn primary full" @click="downloadTemplate">
+                  <i class="pi pi-download" />
+                  <span>{{ t.admin.templateDownload }}</span>
+                </button>
+                <button type="button" class="btn full" @click="downloadJsonExample">
+                  <i class="pi pi-download" />
+                  <span>下载 JSON 示例（10 种题型）</span>
+                </button>
+                <button type="button" class="btn full" @click="downloadDocxExample">
+                  <i class="pi pi-download" />
+                  <span>下载 Word 示例（10 种题型）</span>
+                </button>
+                <button type="button" class="btn full" @click="downloadTextExample">
+                  <i class="pi pi-download" />
+                  <span>下载文本示例（10 种题型）</span>
+                </button>
+              </div>
             </section>
 
             <section class="panel">
@@ -179,17 +193,45 @@
                     class="file-input"
                     @change="onFileChange"
                   />
+
+                  <div class="sample-quick">
+                    <span class="muted small">一键载入示例：</span>
+                    <button
+                      type="button"
+                      class="btn small-btn"
+                      :disabled="previewing"
+                      @click="previewSample('csv')"
+                    >
+                      CSV 模板
+                    </button>
+                    <button
+                      type="button"
+                      class="btn small-btn"
+                      :disabled="previewing"
+                      @click="previewSample('json')"
+                    >
+                      JSON 示例
+                    </button>
+                    <button
+                      type="button"
+                      class="btn small-btn"
+                      :disabled="previewing"
+                      @click="previewSample('docx')"
+                    >
+                      Word 示例
+                    </button>
+                  </div>
                 </template>
 
                 <template v-else>
                   <div class="spread">
                     <h2 class="section-title">粘贴题目文本</h2>
                     <button type="button" class="btn small-btn" @click="fillTextSample">
-                      填入示例
+                      填入示例（10 种题型）
                     </button>
                   </div>
                   <p class="hint text-hint">
-                    支持按题号（如「1.」「2、」）或空行切分多道题；每题可写题干、选项 A-D、答案、解析、年级、学科、题型、难度（可省略，默认数学/1 年级/单选）。
+                    支持按题号（如「1.」「2、」）或空行切分多道题；每题需写题干、选项 A-D、答案、解析、年级、学科、题型、难度（学科/年级/题型/答案/解析必填，不再使用默认值）；支持全部 10 种题型，连线可写 左项：/右项：，简答可写 关键词：。
                   </p>
                   <textarea
                     v-model="textInput"
@@ -288,6 +330,16 @@ import { RouterLink, useRouter } from 'vue-router'
 import { importApi, parentAdminApi, questionApi } from '@/api'
 import { t } from '@/i18n'
 import type { ImportPreview, ImportResult } from '@shared/types'
+import {
+  IMPORT_CSV_FILENAME,
+  IMPORT_CSV_TEMPLATE,
+  IMPORT_DOCX_FILENAME,
+  IMPORT_JSON_FILENAME,
+  IMPORT_JSON_SAMPLE,
+  IMPORT_TEXT_SAMPLE,
+  buildImportDocxBytes,
+  bytesToBase64
+} from '@shared/import-samples'
 
 const TOKEN_KEY = 'zxstudy.videoAdminToken'
 
@@ -318,73 +370,8 @@ const previewing = ref(false)
 const importing = ref(false)
 const dragging = ref(false)
 
-const TEXT_SAMPLE = `1. 下面哪个数最大？
-A. 12
-B. 15
-C. 9
-D. 20
-答案：D
-解析：20 大于 15、12、9。
-年级：二年级
-学科：数学
-题型：单选
-难度：简单
-
-2. 3 + 5 = ?
-答案：8
-解析：3 加 5 等于 8。
-年级：一年级
-学科：数学
-题型：填空
-
-3. 判断：一年有 12 个月。
-答案：正确
-解析：一年有 12 个月。
-年级：三年级
-学科：数学
-题型：判断`
-
-const JSON_EXAMPLE = [
-  {
-    subject: '数学',
-    grade: 2,
-    type: '单选',
-    stem: '下面哪个数最大？',
-    options: ['12', '15', '9', '20'],
-    answer: 'D',
-    solution: '20 大于 15、12、9。',
-    difficulty: 1
-  },
-  {
-    subject: '数学',
-    grade: 3,
-    type: '多选',
-    stem: '下面哪些数是偶数？',
-    options: ['2', '4', '5', '7'],
-    answer: 'A,C',
-    solution: '2 和 4 能被 2 整除。',
-    difficulty: 2
-  },
-  {
-    subject: '语文',
-    grade: 1,
-    type: '看拼音写词语',
-    stem: '看拼音写词语：chūn tiān',
-    options: { words: [{ pinyin: ['chūn', 'tiān'], chars: ['春', '天'] }] },
-    answer: '春天',
-    solution: '读准声调，写出“春天”。',
-    difficulty: 1
-  },
-  {
-    subject: '数学',
-    grade: 2,
-    type: '填空',
-    stem: '3 + 5 = ___',
-    answer: '8|八',
-    solution: '3 加 5 等于 8。',
-    difficulty: 1
-  }
-]
+const TEXT_SAMPLE = IMPORT_TEXT_SAMPLE
+const JSON_EXAMPLE = IMPORT_JSON_SAMPLE
 
 function switchMode(mode: 'file' | 'text'): void {
   if (importMode.value === mode) return
@@ -425,16 +412,64 @@ async function previewText(): Promise<void> {
   }
 }
 
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 function downloadJsonExample(): void {
   const blob = new Blob([JSON.stringify(JSON_EXAMPLE, null, 2)], {
     type: 'application/json;charset=utf-8'
   })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = '题目导入示例.json'
-  link.click()
-  URL.revokeObjectURL(url)
+  triggerDownload(blob, IMPORT_JSON_FILENAME)
+}
+
+function downloadDocxExample(): void {
+  const bytes = buildImportDocxBytes()
+  const blob = new Blob([bytes.slice().buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  })
+  triggerDownload(blob, IMPORT_DOCX_FILENAME)
+}
+
+function downloadTextExample(): void {
+  const blob = new Blob([IMPORT_TEXT_SAMPLE], { type: 'text/plain;charset=utf-8' })
+  triggerDownload(blob, '题库导入示例.txt')
+}
+
+async function previewSample(kind: 'csv' | 'json' | 'docx'): Promise<void> {
+  if (previewing.value) return
+  previewing.value = true
+  preview.value = null
+  result.value = null
+  try {
+    let raw = ''
+    let name = ''
+    if (kind === 'csv') {
+      raw = IMPORT_CSV_TEMPLATE
+      name = IMPORT_CSV_FILENAME
+    } else if (kind === 'json') {
+      raw = JSON.stringify(IMPORT_JSON_SAMPLE, null, 2)
+      name = IMPORT_JSON_FILENAME
+    } else {
+      raw = bytesToBase64(buildImportDocxBytes())
+      name = IMPORT_DOCX_FILENAME
+    }
+    const parsed = await importApi.preview(token.value, raw, name)
+    rawText.value = raw
+    fileName.value = name
+    preview.value = parsed
+  } catch (error) {
+    rawText.value = ''
+    fileName.value = ''
+    if (!handleAuthError(error)) fail(msg(error, t.common.status.error))
+  } finally {
+    previewing.value = false
+  }
 }
 
 function setNotice(type: 'success' | 'error', text: string): void {
@@ -550,15 +585,6 @@ async function onFileChange(event: Event): Promise<void> {
   if (file) await handleFile(file)
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
-}
-
 async function handleFile(file: File): Promise<void> {
   const name = file.name.toLowerCase()
   const isDocx = name.endsWith('.docx')
@@ -615,12 +641,7 @@ function formatCell(value: unknown): string {
 
 function downloadTemplate(): void {
   const blob = new Blob(['\ufeff' + t.admin.templateContent], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = t.admin.templateFileName
-  link.click()
-  URL.revokeObjectURL(url)
+  triggerDownload(blob, t.admin.templateFileName)
 }
 
 onMounted(() => {
@@ -905,7 +926,7 @@ onBeforeUnmount(() => {
 
 .import-grid {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   padding: 16px;
@@ -934,6 +955,25 @@ onBeforeUnmount(() => {
 .field-list li {
   margin-bottom: 2px;
   word-break: break-word;
+}
+
+.type-list {
+  margin-top: 4px;
+}
+
+.sample-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sample-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .full {
