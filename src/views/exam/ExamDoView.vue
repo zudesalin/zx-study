@@ -37,6 +37,24 @@
         </div>
 
         <div class="bar-right">
+          <div v-if="hasPaperLayout" class="mode-switch">
+            <button
+              type="button"
+              class="mode-btn"
+              :class="{ on: viewMode === 'full' }"
+              @click="viewMode = 'full'"
+            >
+              整卷
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              :class="{ on: viewMode === 'single' }"
+              @click="viewMode = 'single'"
+            >
+              单题
+            </button>
+          </div>
           <span v-if="exam.answeredCount < exam.total" class="unanswered-hint">
             {{ t.exam.unansweredHint(exam.total - exam.answeredCount) }}
           </span>
@@ -50,8 +68,66 @@
         </div>
       </header>
 
-      <div class="exam-body">
-        <section class="paper-card question-panel">
+      <div class="exam-body" :class="{ full: hasPaperLayout && viewMode === 'full' }">
+        <section
+          v-if="hasPaperLayout && viewMode === 'full'"
+          class="paper-card paper-sheet"
+        >
+          <header class="paper-head">
+            <div v-if="headerInfoFields.length > 0" class="paper-info">
+              <span v-for="field in headerInfoFields" :key="field" class="info-item">
+                {{ field }}：<i class="info-line" />
+              </span>
+            </div>
+            <h1 class="paper-title">{{ meta?.header?.title || exam.session.paper.title }}</h1>
+            <p v-if="meta?.header?.subtitle" class="paper-subtitle">
+              {{ meta.header.subtitle }}
+            </p>
+            <div class="paper-meta">
+              <span>{{ meta?.header?.durationText || `${exam.session.paper.duration ?? '—'} 分钟` }}</span>
+              <span>{{ meta?.header?.totalScoreText || `满分 ${exam.session.paper.totalScore ?? '—'} 分` }}</span>
+              <span v-if="meta?.header?.examDate">{{ meta.header.examDate }}</span>
+            </div>
+            <p v-if="meta?.header?.notice" class="paper-notice">{{ meta.header.notice }}</p>
+          </header>
+
+          <section
+            v-for="section in meta?.sections ?? []"
+            :key="section.title"
+            class="paper-section"
+          >
+            <div class="paper-section-head">
+              <h2 class="paper-section-title">{{ section.title }}</h2>
+              <span v-if="section.instruction" class="paper-section-instruction">
+                {{ section.instruction }}
+              </span>
+            </div>
+            <article
+              v-for="entry in sectionEntries(section)"
+              :id="`paper-q-${entry.questionId}`"
+              :key="entry.questionId"
+              class="paper-question"
+            >
+              <div class="paper-q-head">
+                <span class="paper-q-no num">第 {{ entry.sort }} 小题</span>
+                <span class="paper-q-score num">{{ entry.score }} 分</span>
+              </div>
+              <QuestionRenderer
+                :question="entry.question"
+                :model-value="exam.answers[entry.questionId]"
+                @update:model-value="(value) => onAnswerFor(entry.questionId, value)"
+              />
+            </article>
+          </section>
+        </section>
+
+        <section v-else class="paper-card question-panel">
+          <div v-if="currentSection" class="current-section">
+            <strong>{{ currentSection.title }}</strong>
+            <span v-if="currentSection.instruction" class="muted">
+              {{ currentSection.instruction }}
+            </span>
+          </div>
           <div v-if="exam.currentQuestion" class="question-content">
             <div class="question-head">
               <span class="question-no num">
@@ -98,7 +174,36 @@
         <aside class="paper-card answer-panel">
           <h2 class="section-title">{{ t.exam.questionCard }}</h2>
 
-          <div class="answer-grid">
+          <template v-if="hasPaperLayout">
+            <div class="answer-sections">
+              <div
+                v-for="section in meta?.sections ?? []"
+                :key="section.title"
+                class="answer-group"
+              >
+                <div class="answer-group-title">{{ section.title }}</div>
+                <div class="answer-grid">
+                  <button
+                    v-for="entry in sectionEntries(section)"
+                    :key="entry.questionId"
+                    type="button"
+                    class="answer-cell num"
+                    :class="{
+                      answered: hasAnswer(exam.answers[entry.questionId]),
+                      current:
+                        viewMode === 'single' &&
+                        entryIndex(entry.questionId) === exam.currentIndex
+                    }"
+                    @click="jumpTo(entry)"
+                  >
+                    {{ entry.sort }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <div v-else class="answer-grid">
             <button
               v-for="(entry, index) in exam.questions"
               :key="entry.questionId"
@@ -151,7 +256,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -162,7 +267,7 @@ import QuestionRenderer from '@/components/question/QuestionRenderer.vue'
 import { useAuthStore } from '@/stores/auth.store'
 import { useExamStore } from '@/stores/exam.store'
 import { t } from '@/i18n'
-import type { SessionResult } from '@shared/types'
+import type { PaperSection, SessionResult } from '@shared/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -176,6 +281,43 @@ const loadError = ref('')
 const confirmVisible = ref(false)
 const submitting = ref(false)
 const finished = ref(false)
+const viewMode = ref<'single' | 'full'>('single')
+
+const meta = computed(() => exam.session?.paper.meta ?? null)
+const hasPaperLayout = computed(() => Boolean(meta.value?.sections?.length))
+const headerInfoFields = computed(() => meta.value?.header?.infoFields ?? [])
+const currentSection = computed<PaperSection | null>(() => {
+  const sections = meta.value?.sections
+  if (!sections?.length) return null
+  const current = exam.questions[exam.currentIndex]
+  if (!current) return null
+  return sections.find((item) => current.sort >= item.startSort && current.sort <= item.endSort) ?? null
+})
+
+function sectionEntries(section: PaperSection) {
+  return exam.questions.filter(
+    (entry) => entry.sort >= section.startSort && entry.sort <= section.endSort
+  )
+}
+
+function entryIndex(questionId: number): number {
+  return exam.questions.findIndex((entry) => entry.questionId === questionId)
+}
+
+function jumpTo(entry: { questionId: number }): void {
+  const index = entryIndex(entry.questionId)
+  if (index < 0) return
+  exam.goTo(index)
+  if (viewMode.value === 'full') {
+    document
+      .getElementById(`paper-q-${entry.questionId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
+
+function onAnswerFor(questionId: number, value: unknown): void {
+  void exam.saveAnswer(questionId, value)
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : t.common.status.error
@@ -265,6 +407,7 @@ async function load(): Promise<void> {
       await router.replace(`/exam/${recordId}/result`)
       return
     }
+    viewMode.value = session.paper.meta?.sections?.length ? 'full' : 'single'
     exam.startTimer(onTimeUp)
   } catch (error) {
     loadError.value = errorText(error)
@@ -492,6 +635,196 @@ onBeforeRouteLeave(() => {
   border-color: var(--accent);
 }
 
+.mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.mode-btn.on {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.paper-sheet {
+  padding: 28px 34px 32px;
+  background: var(--bg-raised);
+}
+
+.paper-head {
+  text-align: center;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.paper-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 26px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.info-item {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.info-line {
+  display: inline-block;
+  width: 84px;
+  height: 1px;
+  border-bottom: 1px solid var(--ink-faint);
+}
+
+.paper-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.paper-subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.paper-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.paper-notice {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+  line-height: 1.7;
+}
+
+.paper-section + .paper-section {
+  margin-top: 26px;
+}
+
+.paper-section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.paper-section-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.paper-section-instruction {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.paper-question {
+  padding: 16px 0;
+  border-bottom: 1px dashed var(--line);
+  scroll-margin-top: 90px;
+}
+
+.paper-question:last-child {
+  border-bottom: none;
+}
+
+.paper-q-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.paper-q-score {
+  color: var(--accent);
+}
+
+.current-section {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  font-size: 13px;
+}
+
+.current-section strong {
+  color: var(--ink);
+}
+
+.answer-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 230px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.answer-group-title {
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  line-height: 1.5;
+}
+
+.answer-sections .answer-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.answer-sections .answer-cell {
+  font-size: 12px;
+  aspect-ratio: auto;
+  min-height: 30px;
+  padding: 2px;
+}
+
+.exam-body.full {
+  grid-template-columns: minmax(0, 1fr) 230px;
+}
+
 .confirm-text {
   margin: 0;
   font-size: 13px;
@@ -514,7 +847,8 @@ onBeforeRouteLeave(() => {
   .bar-right {
     flex: 0;
   }
-  .exam-body {
+  .exam-body,
+  .exam-body.full {
     grid-template-columns: 1fr;
   }
   .answer-panel {
@@ -545,6 +879,15 @@ onBeforeRouteLeave(() => {
   .question-panel {
     padding: 16px 14px 12px;
     min-height: 0;
+  }
+  .paper-sheet {
+    padding: 18px 14px 20px;
+  }
+  .paper-title {
+    font-size: 18px;
+  }
+  .answer-sections {
+    max-height: none;
   }
   .answer-panel {
     padding: 14px;

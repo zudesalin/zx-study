@@ -168,6 +168,36 @@ export interface PaperQuestion {
   question: Question
 }
 
+/** 完整试卷卷头信息（在线作答/结果页展示用） */
+export interface PaperHeader {
+  title?: string
+  subtitle?: string
+  examDate?: string
+  durationText?: string
+  totalScoreText?: string
+  infoFields?: string[]
+  notice?: string
+}
+
+/** 完整试卷大题分组：按 paper_question / exam_question 的 sort 范围归组 */
+export interface PaperSection {
+  title: string
+  instruction?: string
+  score?: number
+  startSort: number
+  endSort: number
+}
+
+export interface PaperMeta {
+  // 完整试卷示例的卷头与大题分组；普通试卷没有该字段
+  header?: PaperHeader
+  sections?: PaperSection[]
+  /** 原卷大题数（拆分小题前的题号数） */
+  questionCount?: number
+  /** 拆分后的可判分小题数 */
+  itemCount?: number
+}
+
 export interface Paper {
   id: number
   title: string
@@ -177,6 +207,7 @@ export interface Paper {
   type: PaperType
   duration: number | null
   totalScore: number | null
+  meta?: PaperMeta | null
   questions: PaperQuestion[]
 }
 
@@ -270,6 +301,7 @@ export interface SessionResult {
   totalScore: number
   durationSec: number
   accuracy: number
+  meta?: PaperMeta | null
   items: ResultItem[]
   /** 本次结算获得的成长值，仅交卷返回时存在 */
   growthGained?: number

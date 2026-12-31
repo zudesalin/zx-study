@@ -10,6 +10,7 @@ import type {
   ExamSession,
   ExamTemplate,
   HistoryItem,
+  PaperMeta,
   SessionResult
 } from '../../../shared/types'
 
@@ -43,7 +44,7 @@ export function listExamTemplates(userId: number): ExamTemplate[] {
   const db = getDb()
   const papers = db
     .prepare(
-      `SELECT p.id, p.title, p.stage, p.grade, p.subject_id, p.type, p.duration, p.total_score,
+      `SELECT p.id, p.title, p.stage, p.grade, p.subject_id, p.type, p.rule, p.duration, p.total_score,
               s.name AS subject_name
        FROM bank.paper p
        LEFT JOIN bank.subject s ON s.id = p.subject_id
@@ -57,6 +58,7 @@ export function listExamTemplates(userId: number): ExamTemplate[] {
     grade: number | null
     subject_id: number | null
     type: string
+    rule: string | null
     duration: number | null
     total_score: number | null
     subject_name: string | null
@@ -79,6 +81,7 @@ export function listExamTemplates(userId: number): ExamTemplate[] {
         type: 'exam',
         duration: paper.duration,
         totalScore: paper.total_score,
+        meta: parsePaperRule(paper.rule)?.meta ?? null,
         questions: []
       },
       bestScore: stats.best,
@@ -94,6 +97,7 @@ interface PaperRule {
     grade?: number
   }
   count?: number
+  meta?: PaperMeta | null
 }
 
 interface SnapshotRow {

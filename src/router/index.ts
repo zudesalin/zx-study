@@ -179,6 +179,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: '家长管理 · AI 设置' }
   },
   {
+    path: '/full-exam-demo',
+    name: 'full-exam-demo',
+    component: () => import('@/views/exam/FullExamDemoView.vue'),
+    meta: { public: true, title: '家长端 · 完整试卷示例' }
+  },
+  {
     path: '/paper-editor',
     name: 'paper-editor',
     component: () => import('@/views/print/PaperEditorView.vue'),

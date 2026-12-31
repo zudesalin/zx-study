@@ -56,7 +56,14 @@ import {
 import { pageWrongBook, wrongSummary } from '../electron/db/repositories/wrong.repo'
 import { markWrong, upsertAnswer } from '../electron/db/repositories/session.shared'
 import { subjectStats } from '../electron/db/repositories/stats.repo'
-import { startExam } from '../electron/db/repositories/exam.repo'
+import {
+  answerExamQuestion,
+  getExamResult,
+  listExamTemplates,
+  startExam,
+  submitExam
+} from '../electron/db/repositories/exam.repo'
+import { MATH_G4_FINAL_EXAM, buildFullExamMeta } from '../shared/full-exam-sample'
 import type { NewQuestion, QuestionType } from '../shared/types'
 
 const root = join(__dirname, '..')
@@ -1486,6 +1493,125 @@ test('内置数学题库含简答/应用题：1-6 年级可筛选、组卷与练
   })
   assert.equal(session.paper.questions.length, 1)
   assert.equal(session.paper.questions[0].question.type, 'short_answer')
+})
+
+test('简答关键词支持同义写法（| 分隔）与多关键词命中', () => {
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: ['定胜糕', '藕粉'] }, '建议多进定胜糕和藕粉', 4),
+    { isCorrect: true, score: 4 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: ['定胜糕', '藕粉'] }, '建议多进定胜糕', 4),
+    { isCorrect: false, score: 0 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: ['75', '80'] }, '男性画到 75 岁，女性画到 80 岁', 2),
+    { isCorrect: true, score: 2 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: ['寿命|提高|增加', '女性'] }, '人均寿命提高，女性更长', 4),
+    { isCorrect: true, score: 4 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: ['寿命|提高|增加', '女性'] }, '寿命增加', 4),
+    { isCorrect: false, score: 0 }
+  )
+  assert.deepEqual(
+    scoreAnswer('short_answer', { keywords: [] }, '任何作答', 4),
+    { isCorrect: null, score: 0 }
+  )
+})
+
+test('内置完整试卷示例：31 题拆 45 小题、满分 100、整卷作答与结果分组', () => {
+  const meta = buildFullExamMeta(MATH_G4_FINAL_EXAM)
+  assert.equal(meta.questionCount, 31)
+  assert.equal(meta.itemCount, 45)
+  assert.equal(meta.sections?.length, 6)
+  assert.equal(meta.sections?.reduce((sum, item) => sum + (item.score ?? 0), 0), 100)
+  assert.equal(meta.sections?.[0].startSort, 1)
+  assert.equal(meta.sections?.[5].endSort, 45)
+  assert.deepEqual(
+    meta.sections?.map((item) => [item.startSort, item.endSort]),
+    [
+      [1, 8],
+      [9, 16],
+      [17, 28],
+      [29, 30],
+      [31, 39],
+      [40, 45]
+    ]
+  )
+
+  const db = getDb()
+  const paperRow = db
+    .prepare("SELECT id, rule FROM bank.paper WHERE type = 'exam' AND rule LIKE '%math-g4-final-2026%' LIMIT 1")
+    .get() as { id: number; rule: string } | undefined
+  assert.ok(paperRow, '题库中缺少内置完整试卷示例')
+  const paperQuestions = db
+    .prepare(
+      'SELECT COUNT(*) AS c, SUM(score) AS total, MIN(sort) AS minSort, MAX(sort) AS maxSort FROM bank.paper_question WHERE paper_id = ?'
+    )
+    .get(paperRow!.id) as { c: number; total: number; minSort: number; maxSort: number }
+  assert.equal(paperQuestions.c, 45)
+  assert.equal(paperQuestions.total, 100)
+  assert.equal(paperQuestions.minSort, 1)
+  assert.equal(paperQuestions.maxSort, 45)
+
+  const userId = Number(
+    db.prepare("INSERT INTO user(name, grade) VALUES ('完整试卷示例学生', 4)").run().lastInsertRowid
+  )
+  const templates = listExamTemplates(userId)
+  const template = templates.find((item) => item.paper.id === paperRow!.id)
+  assert.ok(template, '考试模板列表缺少内置完整试卷示例')
+  assert.equal(template!.paper.meta?.sections?.length, 6)
+  assert.equal(template!.paper.title, `数学 · ${MATH_G4_FINAL_EXAM.title}`)
+
+  const session = startExam(userId, paperRow!.id)
+  assert.equal(session.paper.questions.length, 45)
+  assert.equal(session.paper.totalScore, 100)
+  assert.equal(session.paper.meta?.header?.title, MATH_G4_FINAL_EXAM.header.title)
+  assert.equal(session.paper.meta?.sections?.length, 6)
+  assert.equal(session.paper.questions[0].sort, 1)
+  assert.equal(session.paper.questions[44].sort, 45)
+
+  const q1 = session.paper.questions[0]
+  const q19 = session.paper.questions.find((item) => item.question.stem.includes('狐狸想尽快上岸'))!
+  const q302 = session.paper.questions.find((item) => item.question.stem.includes('请写出两条'))!
+  assert.ok(q1 && q19 && q302, '未找到示例卷指定小题')
+
+  answerExamQuestion({
+    userId,
+    recordId: session.record.id,
+    questionId: q1.questionId,
+    answer: ['22641600', '186']
+  })
+  answerExamQuestion({
+    userId,
+    recordId: session.record.id,
+    questionId: q19.questionId,
+    answer: '过点 A 向下方河岸作垂线段，沿垂线段游过去'
+  })
+  answerExamQuestion({
+    userId,
+    recordId: session.record.id,
+    questionId: q302.questionId,
+    answer: '人均寿命不断提高，女性的平均寿命比男性长'
+  })
+
+  const submitted = submitExam(session.record.id, userId, 125)
+  assert.equal(submitted.totalScore, 100)
+  assert.equal(submitted.userScore, 2 + 2 + 4)
+  assert.equal(submitted.meta?.sections?.length, 6)
+  assert.equal(submitted.items.length, 45)
+  const result = getExamResult(userId, session.record.id)
+  assert.ok(result)
+  assert.equal(result!.meta?.header?.subtitle, '数学四年级上册 R')
+  const item19 = result!.items.find((item) => item.order === q19.sort)
+  assert.equal(item19?.isCorrect, true)
+  assert.equal(item19?.score, 2)
+  const item302 = result!.items.find((item) => item.order === q302.sort)
+  assert.equal(item302?.isCorrect, true)
+  assert.equal(item302?.score, 4)
 })
 
 test('题型别名（解答题/应用题/操作题/综合题→简答）与错误行原因校验', () => {

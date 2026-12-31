@@ -132,11 +132,21 @@ export function scoreAnswer(
       const actualText = normalizeText(actual)
       if (typeof expected === 'object' && expected !== null) {
         const payload = expected as { keywords?: unknown; reference?: unknown }
-        const keywords = toArray(payload.keywords).map(normalizeText).filter(Boolean)
-        if (keywords.length === 0) return { isCorrect: null, score: 0 }
+        // 每个关键词可用 | ｜ ; ； 分隔多个同义写法，命中任意一个即算该关键词命中
+        const groups = toArray(payload.keywords)
+          .map((keyword) =>
+            String(keyword)
+              .split(ALT_SEPARATOR)
+              .map(normalizeText)
+              .filter(Boolean)
+          )
+          .filter((group) => group.length > 0)
+        if (groups.length === 0) return { isCorrect: null, score: 0 }
         if (!actualText) return wrong
-        const hit = keywords.filter((keyword) => actualText.includes(keyword)).length
-        const ratio = hit / keywords.length
+        const hit = groups.filter((group) =>
+          group.some((keyword) => actualText.includes(keyword))
+        ).length
+        const ratio = hit / groups.length
         return ratio >= 0.6 ? { isCorrect: true, score: fullScore } : wrong
       }
       return { isCorrect: null, score: 0 }

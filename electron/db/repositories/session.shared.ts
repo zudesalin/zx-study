@@ -6,6 +6,7 @@ import { mapQuestion, type QuestionRow } from './question.repo'
 import type {
   AnswerRecord,
   Paper,
+  PaperMeta,
   PaperQuestion,
   PaperType,
   ResultItem,
@@ -19,6 +20,7 @@ interface PaperRow {
   grade: number | null
   subject_id: number | null
   type: string
+  rule: string | null
   duration: number | null
   total_score: number | null
 }
@@ -32,6 +34,15 @@ interface PaperQuestionRow extends QuestionRow {
   sort: number
   score: number
   base_score: number
+}
+
+function parsePaperMeta(rule: string | null): PaperMeta | null {
+  if (!rule) return null
+  const parsed = safeParse(rule)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const meta = (parsed as { meta?: unknown }).meta
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null
+  return meta as PaperMeta
 }
 
 function toPaper(paper: PaperRow, rows: PaperQuestionRow[]): Paper {
@@ -51,6 +62,7 @@ function toPaper(paper: PaperRow, rows: PaperQuestionRow[]): Paper {
     type: paper.type as PaperType,
     duration: paper.duration,
     totalScore: paper.total_score,
+    meta: parsePaperMeta(paper.rule),
     questions
   }
 }
@@ -58,7 +70,7 @@ function toPaper(paper: PaperRow, rows: PaperQuestionRow[]): Paper {
 function getPaperRow(paperId: number): PaperRow | null {
   const paper = getDb()
     .prepare(
-      'SELECT id, title, stage, grade, subject_id, type, duration, total_score FROM bank.paper WHERE id = ?'
+      'SELECT id, title, stage, grade, subject_id, type, rule, duration, total_score FROM bank.paper WHERE id = ?'
     )
     .get(paperId) as PaperRow | undefined
   return paper ?? null
@@ -67,7 +79,7 @@ function getPaperRow(paperId: number): PaperRow | null {
 function getPracticePaperRow(paperId: number): PracticePaperRow | null {
   const paper = getDb()
     .prepare(
-      'SELECT id, title, stage, grade, subject_id, type, duration, total_score, payload FROM practice_paper WHERE id = ?'
+      'SELECT id, title, stage, grade, subject_id, type, rule, duration, total_score, payload FROM practice_paper WHERE id = ?'
     )
     .get(paperId) as PracticePaperRow | undefined
   return paper ?? null
@@ -116,6 +128,7 @@ export function getPracticePaper(recordId: number): Paper | null {
           type: paper.type as Paper['type'],
           duration: paper.duration,
           totalScore: snapshot.reduce((sum, item) => sum + item.score, 0),
+          meta: parsePaperMeta(paper.rule),
           questions: snapshot
         }
       }
@@ -337,6 +350,7 @@ export function buildResult(
     totalScore: Math.round(totalScore * 100) / 100,
     durationSec,
     accuracy: graded === 0 ? 0 : Math.round((correctCount / graded) * 100),
+    meta: paper?.meta ?? null,
     items
   }
 }

@@ -72,6 +72,56 @@ const badMathShort = db
   .get().n
 check('数学简答/应用题含关键词答案与解析', badMathShort === 0, `${badMathShort} 条`)
 
+const fullExamPaper = db
+  .prepare(
+    "SELECT id, rule FROM paper WHERE type = 'exam' AND rule LIKE '%math-g4-final-2026%' LIMIT 1"
+  )
+  .get()
+let fullExamOK = false
+let fullExamDetail = '缺少内置完整试卷示例'
+if (fullExamPaper) {
+  const counts = db
+    .prepare(
+      'SELECT COUNT(*) AS c, SUM(score) AS total, MIN(sort) AS minSort, MAX(sort) AS maxSort FROM paper_question WHERE paper_id = ?'
+    )
+    .get(fullExamPaper.id)
+  const missingSolution = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM paper_question pq
+       JOIN question q ON q.id = pq.question_id
+       WHERE pq.paper_id = ? AND (q.solution IS NULL OR TRIM(q.solution) = '' OR q.answer IS NULL OR TRIM(q.answer) = '')`
+    )
+    .get(fullExamPaper.id).n
+  const badShort = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM paper_question pq
+       JOIN question q ON q.id = pq.question_id
+       WHERE pq.paper_id = ? AND q.type = 'short_answer'
+         AND (q.answer NOT LIKE '%"keywords"%' OR q.answer NOT LIKE '%"reference"%')`
+    )
+    .get(fullExamPaper.id).n
+  let sectionsOK = false
+  try {
+    const rule = JSON.parse(fullExamPaper.rule)
+    const sections = rule?.meta?.sections ?? []
+    sectionsOK =
+      sections.length === 6 &&
+      sections.every((item) => typeof item.startSort === 'number' && typeof item.endSort === 'number')
+  } catch {
+    sectionsOK = false
+  }
+  fullExamOK =
+    counts.c === 45 &&
+    counts.total === 100 &&
+    counts.minSort === 1 &&
+    counts.maxSort === 45 &&
+    missingSolution === 0 &&
+    badShort === 0 &&
+    sectionsOK
+  fullExamDetail = `paper #${fullExamPaper.id}，${counts.c} 小题，${counts.total} 分，缺解析 ${missingSolution} 题，缺关键词 ${badShort} 题`
+}
+check('内置完整试卷示例完整（45 小题/100 分/6 大题/含解析与关键词）', fullExamOK, fullExamDetail)
+
 const words = db.prepare('SELECT word FROM ref_word').all().map((row) => row.word)
 const badWords = words.filter((word) => BLACKLIST.includes(word))
 check('词库无不适龄词', badWords.length === 0, badWords.join(','))

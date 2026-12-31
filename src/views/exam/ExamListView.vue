@@ -29,6 +29,12 @@
             </span>
           </div>
 
+          <p v-if="item.paper.meta?.sections?.length" class="exam-intro">
+            <span class="paper-badge">完整试卷</span>
+            <span v-if="item.paper.meta.header?.subtitle">{{ item.paper.meta.header.subtitle }} · </span>
+            {{ item.paper.meta.questionCount ?? '—' }} 题（{{ item.paper.meta.itemCount ?? '—' }} 小题）· {{ item.paper.meta.sections.length }} 个大题
+          </p>
+
           <div class="exam-meta">
             <div class="meta-item">
               <span class="meta-label">{{ t.exam.duration }}</span>
@@ -230,6 +236,26 @@ onMounted(load)
 .grade {
   font-size: 11.5px;
   white-space: nowrap;
+}
+
+.exam-intro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.paper-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .exam-meta {

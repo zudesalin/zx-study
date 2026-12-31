@@ -13,6 +13,7 @@ import { importReferenceData } from '../electron/db/importers/reference'
 import { importAll } from '../electron/db/importers'
 import { generateAll } from '../electron/db/generators'
 import { reclassifyQuestionDifficulty } from '../electron/db/difficulty'
+import { seedBuiltInFullExam } from '../electron/db/seed/full-exam'
 import { STAGE_CONFIG } from '../shared/constants'
 import type { SeedContext, SeedQuestion } from '../electron/db/seed/types'
 import type { QuestionAnswer } from '../shared/types'
@@ -234,6 +235,10 @@ function main(): void {
       paperCount += 1
     }
   }
+
+  console.log('=== 5.5/5 写入内置完整试卷示例 ===')
+  const fullExam = seedBuiltInFullExam(db)
+  console.log('完整试卷示例', fullExam)
 
   db.prepare("INSERT OR REPLACE INTO ref_meta(key, value) VALUES ('version', ?)").run(BANK_VERSION)
   db.prepare("INSERT OR REPLACE INTO ref_meta(key, value) VALUES ('built_at', ?)").run(

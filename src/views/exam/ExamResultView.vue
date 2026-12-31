@@ -27,6 +27,26 @@
         </div>
       </header>
 
+      <div v-if="result.meta?.header" class="paper-card paper-result-head">
+        <h2 class="paper-result-title">
+          {{ result.meta.header.title || result.title }}
+        </h2>
+        <p v-if="result.meta.header.subtitle" class="paper-result-subtitle">
+          {{ result.meta.header.subtitle }}
+        </p>
+        <div class="paper-result-meta">
+          <span v-if="result.meta.header.durationText">{{ result.meta.header.durationText }}</span>
+          <span v-if="result.meta.header.totalScoreText">{{ result.meta.header.totalScoreText }}</span>
+          <span v-if="result.meta.header.examDate">{{ result.meta.header.examDate }}</span>
+          <span v-if="result.meta.questionCount">
+            共 {{ result.meta.questionCount }} 题（{{ result.meta.itemCount }} 小题）
+          </span>
+        </div>
+        <p v-if="result.meta.header.notice" class="paper-result-notice">
+          {{ result.meta.header.notice }}
+        </p>
+      </div>
+
       <ResultSummaryCard :result="result" show-score />
 
       <section class="review">
@@ -37,8 +57,74 @@
           </span>
         </div>
 
+        <template v-if="reviewSections.length">
+          <div v-for="section in reviewSections" :key="section.title" class="review-section">
+            <div class="review-section-head">
+              <div>
+                <h3 class="review-section-title">{{ section.title }}</h3>
+                <p v-if="section.instruction" class="muted review-section-instruction">
+                  {{ section.instruction }}
+                </p>
+              </div>
+              <span class="review-section-score num">
+                {{ section.earned }} / {{ section.total }} {{ t.common.units.score }}
+              </span>
+            </div>
+
+            <article
+              v-for="item in section.items"
+              :key="item.question.id"
+              class="paper-card review-item"
+            >
+              <header class="review-top">
+                <span class="question-no num">{{ item.order }}</span>
+                <Tag
+                  :value="t.common.questionTypes[item.question.type]"
+                  severity="secondary"
+                />
+                <Tag
+                  :value="statusLabel(item.isCorrect)"
+                  :severity="statusSeverity(item.isCorrect)"
+                />
+                <span class="muted item-score num">
+                  {{ item.score }} / {{ item.question.score }} {{ t.common.units.score }}
+                </span>
+              </header>
+
+              <QuestionRenderer
+                :question="item.question"
+                :model-value="item.userAnswer"
+                readonly
+                show-correct
+                :correct-answer="item.question.answer"
+              />
+
+              <div class="answer-blocks">
+                <div class="answer-block">
+                  <span class="block-label">{{ t.practice.yourAnswer }}</span>
+                  <div class="block-text">
+                    <LatexText :text="formatAnswer(item.userAnswer, item.question)" />
+                  </div>
+                </div>
+                <div class="answer-block">
+                  <span class="block-label">{{ t.practice.correctAnswer }}</span>
+                  <div class="block-text correct">
+                    <LatexText :text="formatAnswer(item.question.answer, item.question)" />
+                  </div>
+                </div>
+                <div v-if="item.question.solution" class="answer-block">
+                  <span class="block-label">{{ t.practice.solution }}</span>
+                  <div class="block-text">
+                    <LatexText :text="item.question.solution" />
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </template>
+
         <article
-          v-for="(item, index) in result.items"
+          v-for="(item, index) in flatItems"
           :key="item.question.id"
           class="paper-card review-item"
         >
@@ -112,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
@@ -151,6 +237,38 @@ function statusSeverity(value: boolean | null): TagSeverity {
   return 'warn'
 }
 
+interface ReviewSection {
+  title: string
+  instruction?: string
+  items: ResultItem[]
+  earned: number
+  total: number
+}
+
+const reviewSections = computed<ReviewSection[]>(() => {
+  const data = result.value
+  const sections = data?.meta?.sections ?? []
+  if (!data || sections.length === 0) return []
+  return sections
+    .map((section) => {
+      const items = data.items
+        .filter((item) => item.order >= section.startSort && item.order <= section.endSort)
+        .sort((a, b) => a.order - b.order)
+      return {
+        title: section.title,
+        instruction: section.instruction,
+        items,
+        earned: Math.round(items.reduce((sum, item) => sum + (item.score ?? 0), 0) * 100) / 100,
+        total: Math.round(items.reduce((sum, item) => sum + (item.question.score ?? 0), 0) * 100) / 100
+      }
+    })
+    .filter((section) => section.items.length > 0)
+})
+
+const flatItems = computed<ResultItem[]>(() =>
+  reviewSections.value.length > 0 ? [] : (result.value?.items ?? [])
+)
+
 function formatAnswer(value: unknown, question: ResultItem['question']): string {
   const optionText = (index: number): string => {
     const options = Array.isArray(question.options) ? question.options : []
@@ -169,7 +287,18 @@ function formatAnswer(value: unknown, question: ResultItem['question']): string 
       })
       .join('、')
   }
-  if (typeof value === 'object') return JSON.stringify(value) ?? String(value)
+  if (typeof value === 'object') {
+    const payload = value as { reference?: unknown; keywords?: unknown }
+    const reference = typeof payload.reference === 'string' ? payload.reference : ''
+    const keywords = Array.isArray(payload.keywords)
+      ? payload.keywords.map((item) => String(item)).filter(Boolean)
+      : []
+    if (reference || keywords.length > 0) {
+      const keywordText = keywords.length > 0 ? `（判分关键词：${keywords.join('；')}）` : ''
+      return `${reference || (JSON.stringify(value) ?? '')}${keywordText}`
+    }
+    return JSON.stringify(value) ?? String(value)
+  }
   return String(value)
 }
 
@@ -268,6 +397,73 @@ onMounted(load)
 
 .review {
   margin-top: 26px;
+}
+
+.paper-result-head {
+  padding: 22px 26px;
+  margin-bottom: 16px;
+}
+
+.paper-result-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+}
+
+.paper-result-subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.paper-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
+.paper-result-notice {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.review-section {
+  margin-bottom: 22px;
+}
+
+.review-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+.review-section-title {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+
+.review-section-instruction {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+
+.review-section-score {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--accent);
+  padding-top: 2px;
 }
 
 .review-head {

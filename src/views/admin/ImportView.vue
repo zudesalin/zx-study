@@ -10,6 +10,10 @@
           </div>
         </div>
         <div class="top-actions">
+          <RouterLink to="/full-exam-demo" class="back-link">
+            <i class="pi pi-file" />
+            <span>完整试卷示例</span>
+          </RouterLink>
           <RouterLink to="/admin/questions" class="back-link">
             <i class="pi pi-database" />
             <span>题库管理</span>
